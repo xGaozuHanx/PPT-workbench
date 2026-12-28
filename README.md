@@ -22,19 +22,41 @@
 ├── web/           # 前端单页应用（Vite + React + TypeScript + Tailwind）
 ├── scripts/       # 质量门禁与自动化检查脚本
 ├── tests/         # 后端单元测试、公开版防泄漏守卫与 AST 架构边界测试
+├── deploy.sh      # 一键部署与启停管理脚本（Linux / macOS / Git Bash）
+├── 启动Web工作台.cmd  # Windows 快捷启动脚本（支持 --restart）
 └── run_web.py     # 唯一后端启动入口
 ```
 
 ## 快速开始
 
-### 1. 安装后端依赖
+### 方式一：一键部署（推荐，Linux / macOS / Git Bash）
+
+```bash
+chmod +x deploy.sh
+./deploy.sh
+```
+
+常用运维子命令：
+
+```bash
+./deploy.sh up -d --host 0.0.0.0 --port 18765   # 一键部署并后台运行
+./deploy.sh install --with-browser              # 仅安装依赖、构建前端并安装 Playwright Chromium
+./deploy.sh restart -d --rebuild                # 重建前端并在后台重启
+./deploy.sh status                              # 查看进程与健康状态
+./deploy.sh stop                                # 停止服务
+./deploy.sh check                               # 运行全量前后端质量门禁
+```
+
+### 方式二：手动安装（Windows PowerShell）
+
+#### 1. 安装后端依赖
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. 构建前端资源
+#### 2. 构建前端资源
 
 首次运行或修改前端代码后执行：
 
@@ -44,7 +66,7 @@ npm install
 npm run build
 ```
 
-### 3. 启动工作台
+#### 3. 启动工作台
 
 ```powershell
 .\.venv\Scripts\python.exe run_web.py
@@ -56,9 +78,9 @@ npm run build
 .\.venv\Scripts\python.exe run_web.py --port 18766
 ```
 
-也可直接双击或运行根目录的 `启动Web工作台.cmd`。
+也可直接双击根目录的 `启动Web工作台.cmd`；如需重启覆盖旧进程，执行 `启动Web工作台.cmd restart` 或 `启动Web工作台.cmd --restart`。
 
-### 4. 运行全量质量门禁
+#### 4. 运行全量质量门禁
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1

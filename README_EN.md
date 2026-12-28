@@ -22,19 +22,41 @@ A local workbench for account management, pure-HTTP protocol authentication, sec
 ├── web/           # Frontend SPA (Vite + React + TypeScript + Tailwind CSS)
 ├── scripts/       # Quality gate and automation scripts
 ├── tests/         # Backend unit tests, public-edition hygiene guards, and AST boundary tests
+├── deploy.sh      # One-click deployment & lifecycle script (Linux / macOS / Git Bash)
+├── 启动Web工作台.cmd  # Windows quick launcher (supports --restart)
 └── run_web.py     # Sole backend entry point
 ```
 
 ## Quick Start
 
-### 1. Install Backend Dependencies
+### Option A: One-Click Deployment (Recommended, Linux / macOS / Git Bash)
+
+```bash
+chmod +x deploy.sh
+./deploy.sh
+```
+
+Common lifecycle commands:
+
+```bash
+./deploy.sh up -d --host 0.0.0.0 --port 18765   # Deploy and start in background
+./deploy.sh install --with-browser              # Install deps, build web/dist, and install Playwright Chromium
+./deploy.sh restart -d --rebuild                # Rebuild frontend and restart in background
+./deploy.sh status                              # Check running process and /api/health
+./deploy.sh stop                                # Stop running workbench
+./deploy.sh check                               # Run full backend & frontend quality gate
+```
+
+### Option B: Manual Setup (Windows PowerShell)
+
+#### 1. Install Backend Dependencies
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. Build Frontend Assets
+#### 2. Build Frontend Assets
 
 Run on first setup or after frontend changes:
 
@@ -44,7 +66,7 @@ npm install
 npm run build
 ```
 
-### 3. Launch the Workbench
+#### 3. Launch the Workbench
 
 ```powershell
 .\.venv\Scripts\python.exe run_web.py
@@ -56,9 +78,9 @@ To bind a custom port (default `18765`):
 .\.venv\Scripts\python.exe run_web.py --port 18766
 ```
 
-On Windows, you can also run `启动Web工作台.cmd` in the repository root.
+On Windows, you can also run `启动Web工作台.cmd` in the repository root (pass `restart` or `--restart` to reload an existing instance).
 
-### 4. Run Quality Gate Checks
+#### 4. Run Quality Gate Checks
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1

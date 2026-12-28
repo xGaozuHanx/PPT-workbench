@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import signal
 import socket
 import subprocess
 import sys
@@ -42,10 +44,100 @@ def _probe_existing_workbench(host: str, port: int) -> bool:
         return False
 
 
+def _find_pids_listening_on_port_posix(port: int) -> set[int]:
+    """Locate local PIDs listening on TCP ``port`` on Linux/macOS."""
+    my_pid = os.getpid()
+    pids: set[int] = set()
+
+    # 1. Prefer lsof (available on macOS and most Linux distributions)
+    try:
+        out = subprocess.check_output(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        for token in out.split():
+            if token.isdigit():
+                pid = int(token)
+                if pid > 0 and pid != my_pid:
+                    pids.add(pid)
+        if pids:
+            return pids
+    except Exception:
+        pass
+
+    # 2. Fallback to ss on minimal Linux hosts without lsof
+    try:
+        out = subprocess.check_output(
+            ["ss", "-lptn", f"sport = :{port}"],
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        for match in re.finditer(r"pid=(\d+)", out):
+            pid = int(match.group(1))
+            if pid > 0 and pid != my_pid:
+                pids.add(pid)
+        if pids:
+            return pids
+    except Exception:
+        pass
+
+    # 3. Fallback to fuser
+    try:
+        out = subprocess.check_output(
+            ["fuser", f"{port}/tcp"],
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        for token in out.split():
+            token = token.strip()
+            if token.isdigit():
+                pid = int(token)
+                if pid > 0 and pid != my_pid:
+                    pids.add(pid)
+    except Exception:
+        pass
+
+    return pids
+
+
 def _stop_pid_listening_on_port(port: int) -> bool:
-    """Gracefully stop an existing local Workbench process bound to ``port`` (Windows)."""
+    """Gracefully stop an existing local Workbench process bound to ``port``."""
     if sys.platform != "win32":
-        return False
+        pids = _find_pids_listening_on_port_posix(port)
+        if not pids:
+            return False
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if _is_port_free("127.0.0.1", port):
+                return True
+            time.sleep(0.15)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if _is_port_free("127.0.0.1", port):
+                return True
+            time.sleep(0.15)
+        return _is_port_free("127.0.0.1", port)
+
     try:
         out = subprocess.check_output(
             ["netstat", "-ano", "-p", "TCP"],
@@ -118,7 +210,7 @@ def main() -> None:
         else:
             existing_url = f"http://{args.host}:{port}"
             print(f"[Workbench v2] 工作台已在运行中: {existing_url}", flush=True)
-            print("[Workbench v2] 提示：如需重启以加载最新更新，请运行「重启Web工作台.cmd」或加 --restart 参数", flush=True)
+            print("[Workbench v2] 提示：如需重启以加载最新更新，请运行「启动Web工作台.cmd --restart」或「./deploy.sh restart」（也可直接加 --restart 参数）", flush=True)
             if not args.no_browser:
                 try:
                     webbrowser.open(existing_url)

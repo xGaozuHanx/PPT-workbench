@@ -63,7 +63,7 @@ class PublicEditionGuardTests(unittest.TestCase):
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
             for name in filenames:
-                if not name.endswith((".py", ".ts", ".tsx", ".md", ".toml", ".ps1", ".cmd", ".json", ".cjs")):
+                if not name.endswith((".py", ".ts", ".tsx", ".md", ".toml", ".ps1", ".cmd", ".sh", ".json", ".cjs")):
                     continue
                 if name == "package-lock.json":
                     continue
