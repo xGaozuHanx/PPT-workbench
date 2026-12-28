@@ -23,20 +23,40 @@ A local workbench for account management, pure-HTTP protocol authentication, sec
 ├── scripts/       # Quality gate and automation scripts
 ├── tests/         # Backend unit tests, public-edition hygiene guards, and AST boundary tests
 ├── deploy.sh      # One-click deployment & lifecycle script (Linux / macOS / Git Bash)
+├── deploy.bat     # One-click deployment & lifecycle script (Windows CMD)
 ├── 启动Web工作台.cmd  # Windows quick launcher (supports --restart)
 └── run_web.py     # Sole backend entry point
 ```
 
 ## Quick Start
 
-### Option A: One-Click Deployment (Recommended, Linux / macOS / Git Bash)
+### Option A: One-Click Deployment (Recommended)
+
+**Windows (CMD / Double-click)**:
+
+```cmd
+deploy.bat
+```
+
+Common lifecycle commands (Windows):
+
+```cmd
+deploy.bat up -d --host 0.0.0.0 --port 18765   & rem Deploy and start in background
+deploy.bat install --with-browser              & rem Install deps, build web\dist, and install Chromium
+deploy.bat restart -d --rebuild                & rem Rebuild frontend and restart in background
+deploy.bat status                              & rem Check running process and /api/health
+deploy.bat stop                                & rem Stop running workbench
+deploy.bat check                               & rem Run full backend & frontend quality gate
+```
+
+**Linux / macOS / Git Bash**:
 
 ```bash
 chmod +x deploy.sh
 ./deploy.sh
 ```
 
-Common lifecycle commands:
+Common lifecycle commands (Linux / macOS):
 
 ```bash
 ./deploy.sh up -d --host 0.0.0.0 --port 18765   # Deploy and start in background

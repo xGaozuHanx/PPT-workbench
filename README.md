@@ -23,20 +23,40 @@
 ├── scripts/       # 质量门禁与自动化检查脚本
 ├── tests/         # 后端单元测试、公开版防泄漏守卫与 AST 架构边界测试
 ├── deploy.sh      # 一键部署与启停管理脚本（Linux / macOS / Git Bash）
+├── deploy.bat     # 一键部署与启停管理脚本（Windows CMD）
 ├── 启动Web工作台.cmd  # Windows 快捷启动脚本（支持 --restart）
 └── run_web.py     # 唯一后端启动入口
 ```
 
 ## 快速开始
 
-### 方式一：一键部署（推荐，Linux / macOS / Git Bash）
+### 方式一：一键部署（推荐）
+
+**Windows（CMD / 双击）**：
+
+```cmd
+deploy.bat
+```
+
+常用运维子命令（Windows）：
+
+```cmd
+deploy.bat up -d --host 0.0.0.0 --port 18765   & rem 一键部署并后台运行
+deploy.bat install --with-browser              & rem 仅安装依赖、构建前端并安装 Playwright Chromium
+deploy.bat restart -d --rebuild                & rem 重建前端并在后台重启
+deploy.bat status                              & rem 查看进程与健康状态
+deploy.bat stop                                & rem 停止服务
+deploy.bat check                               & rem 运行全量前后端质量门禁
+```
+
+**Linux / macOS / Git Bash**：
 
 ```bash
 chmod +x deploy.sh
 ./deploy.sh
 ```
 
-常用运维子命令：
+常用运维子命令（Linux / macOS）：
 
 ```bash
 ./deploy.sh up -d --host 0.0.0.0 --port 18765   # 一键部署并后台运行
