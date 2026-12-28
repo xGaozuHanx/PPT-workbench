@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data and logs
+*.log
+*.err.log
+*.db
+*.db-wal
+*.db-shm
+state.json
+state.json.*
+state.backup*.json
+state_data/
+data/
+.backups/
+.recovery/
+.tmp/
+analysis_reports/
+artifacts/
+dist/
+web/dist/
+momo_probe_results.jsonl
+.env
+.env.*
+sessions_matched_raw.txt
+
+# Local datasets / generated bundles
+proxies_region_*.txt
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local agent / nested repository metadata
+.agents/
+.claude/
+.codex/

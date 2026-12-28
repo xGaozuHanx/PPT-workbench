@@ -1,0 +1,5 @@
+# Development, testing & static quality gates (install runtime deps from requirements.txt)
+httpx[http2,socks]>=0.27.0
+pytest>=8.0.0
+ruff>=0.8.0
+mypy>=1.13.0

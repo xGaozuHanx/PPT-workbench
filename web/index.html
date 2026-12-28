@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenAI 注册与提链工作台 v2</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("workbench_theme_v1") || "dark";
+          var isDark =
+            t === "dark" ||
+            t === "cyber" ||
+            (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (isDark) document.documentElement.classList.add("dark");
+          if (t === "cyber") document.documentElement.classList.add("theme-cyber");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased transition-colors duration-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

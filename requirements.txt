@@ -1,0 +1,17 @@
+# Web API & runtime server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+
+# Browser automation & HTTP / TLS transport
+playwright>=1.44.0
+requests[socks]>=2.31.0
+curl_cffi>=0.7.0
+
+# Cryptography
+cryptography>=42.0.0
+
+# QR decoding & paylink helpers
+Pillow>=10.0.0
+zxing-cpp>=2.2.0,<3
+numpy>=1.26.0
