@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, Loader2, RotateCcw, Terminal, XCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownToLine, Ban, CheckCircle2, Copy, Loader2, Pause, RotateCcw, Terminal, XCircle } from "lucide-react";
 import { api } from "../../api/client";
-import { useEventLogs } from "../../store/eventStore";
+import { mergeOrderedLogs, subscribeTaskItemEvents, useEventLogs } from "../../store/eventStore";
 import { maskEmail, usePrivacyMask } from "../../store/privacyStore";
 import type { LogEvent, TaskRecord } from "../../types";
+import { copyToClipboard } from "../../utils/clipboard";
 
 interface Props {
   pipelineTasks: TaskRecord[];
@@ -24,6 +25,12 @@ export function PipelineLiveMonitor({
   const hideEmail = usePrivacyMask();
   const [taskDetail, setTaskDetail] = useState<TaskRecord | null>(null);
   const [taskHistoryLogs, setTaskHistoryLogs] = useState<LogEvent[]>([]);
+  const [failedOnly, setFailedOnly] = useState(false);
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [logQuery, setLogQuery] = useState("");
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [copiedFlag, setCopiedFlag] = useState(false);
+  const logBoxRef = useRef<HTMLDivElement | null>(null);
 
   const activeTaskSummary = useMemo(
     () => pipelineTasks.find((t) => t.task_id === activeTaskId) || taskDetail,
@@ -48,7 +55,32 @@ export function PipelineLiveMonitor({
     return () => ac.abort();
   }, [activeTaskId]);
 
-  // 2) Poll task item detail strictly keyed on [activeTaskId, activeIsRunning] (never reset by task_updated)
+  // 1b) Real-time item stage & status patching via SSE task_item events
+  useEffect(() => {
+    if (!activeTaskId) return;
+    return subscribeTaskItemEvents((evt) => {
+      if (evt.task_id !== activeTaskId) return;
+      const targetLow = evt.email.toLowerCase();
+      setTaskDetail((prev) => {
+        if (!prev || prev.task_id !== activeTaskId || !Array.isArray(prev.items)) return prev;
+        let changed = false;
+        const nextItems = prev.items.map((it) => {
+          if (it.email.toLowerCase() !== targetLow) return it;
+          changed = true;
+          return {
+            ...it,
+            ...(evt.status !== undefined ? { status: evt.status } : {}),
+            ...(evt.stage !== undefined ? { stage: evt.stage } : {}),
+            ...(evt.message !== undefined ? { message: evt.message } : {}),
+            ...(typeof evt.elapsed_ms === "number" ? { elapsed_ms: evt.elapsed_ms } : {}),
+          };
+        });
+        return changed ? { ...prev, items: nextItems } : prev;
+      });
+    });
+  }, [activeTaskId]);
+
+  // 2) Initial fetch + low-frequency reconciliation poll while running (SSE drives instant stage updates)
   useEffect(() => {
     if (!activeTaskId) {
       setTaskDetail(null);
@@ -68,7 +100,6 @@ export function PipelineLiveMonitor({
         .catch(() => {});
     };
 
-    // Always pull immediately on selection change or running -> terminal transition (unless hidden)
     if (!document.hidden) {
       loadDetail();
     }
@@ -86,7 +117,7 @@ export function PipelineLiveMonitor({
       };
     }
 
-    const timer = window.setInterval(loadDetail, 2000);
+    const timer = window.setInterval(loadDetail, 5000);
     return () => {
       cancelled = true;
       ac?.abort();
@@ -97,17 +128,54 @@ export function PipelineLiveMonitor({
 
   const activeLogs = useMemo(() => {
     if (!activeTaskId) return [];
-    const seen = new Map<string, LogEvent>();
-    for (const item of taskHistoryLogs) {
-      seen.set(`${item.ts}|${item.data?.email || ""}|${item.data?.message || ""}`, item);
-    }
-    for (const item of logs) {
-      if (item.data?.task_id === activeTaskId) {
-        seen.set(`${item.ts}|${item.data?.email || ""}|${item.data?.message || ""}`, item);
+    const liveForTask = logs.filter((item) => item.data?.task_id === activeTaskId);
+    const merged = mergeOrderedLogs(taskHistoryLogs, liveForTask, 200);
+    return merged.filter((l) => {
+      if (errorsOnly && l.data?.level !== "error") return false;
+      if (logQuery.trim()) {
+        const q = logQuery.trim().toLowerCase();
+        const hay = `${l.data?.email || ""} ${l.data?.message || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
-    }
-    return Array.from(seen.values()).slice(-120);
-  }, [activeTaskId, taskHistoryLogs, logs]);
+      return true;
+    });
+  }, [activeTaskId, taskHistoryLogs, logs, errorsOnly, logQuery]);
+
+  const visibleItems = useMemo(() => {
+    const items = taskDetail?.items || [];
+    if (!failedOnly) return items;
+    return items.filter((it) => it.status !== "ok" && it.status !== "completed");
+  }, [taskDetail?.items, failedOnly]);
+
+  useEffect(() => {
+    if (!autoFollow) return;
+    const el = logBoxRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeLogs.length, autoFollow]);
+
+  const handleLogScroll = () => {
+    const el = logBoxRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (dist > 36 && autoFollow) setAutoFollow(false);
+    else if (dist <= 12 && !autoFollow) setAutoFollow(true);
+  };
+
+  const handleCopyLogs = () => {
+    if (activeLogs.length === 0) return;
+    const text = activeLogs
+      .map((l) => {
+        const em = l.data?.email ? `[${maskEmail(String(l.data.email), hideEmail)}] ` : "";
+        return `[${l.ts}] ${em}${String(l.data?.message || "")}`;
+      })
+      .join("\n");
+    void copyToClipboard(text).then((ok) => {
+      if (ok) {
+        setCopiedFlag(true);
+        window.setTimeout(() => setCopiedFlag(false), 1500);
+      }
+    });
+  };
 
   const doneCount =
     (activeTaskSummary?.succeeded || 0) +
@@ -183,17 +251,28 @@ export function PipelineLiveMonitor({
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
               <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${progressPct}%` }} />
             </div>
-            <div className="mt-2 flex items-center gap-3 text-[11px]">
-              <span className="text-emerald-700 font-medium">成功 {activeTaskSummary.succeeded}</span>
-              <span className="text-rose-600 font-medium">失败 {activeTaskSummary.failed}</span>
-              <span className="text-slate-500">取消 {activeTaskSummary.cancelled}</span>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-3">
+                <span className="text-emerald-700 font-medium">成功 {activeTaskSummary.succeeded}</span>
+                <span className="text-rose-600 font-medium">失败 {activeTaskSummary.failed}</span>
+                <span className="text-slate-500">取消 {activeTaskSummary.cancelled}</span>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-slate-500">
+                <input
+                  type="checkbox"
+                  checked={failedOnly}
+                  onChange={(e) => setFailedOnly(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                仅非成功项
+              </label>
             </div>
           </div>
 
           {/* Per-account item step list */}
           {taskDetail?.items && taskDetail.items.length > 0 && (
-            <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-100 divide-y divide-slate-100">
-              {taskDetail.items.map((it) => (
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-100 divide-y divide-slate-100">
+              {visibleItems.map((it) => (
                 <div key={it.email} className="flex items-start justify-between gap-2 px-3 py-1.5 text-[11px]">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -214,37 +293,95 @@ export function PipelineLiveMonitor({
                       </p>
                     )}
                   </div>
-                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                    {it.stage || it.status}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {it.elapsed_ms ? (
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {(it.elapsed_ms / 1000).toFixed(1)}s
+                      </span>
+                    ) : null}
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                      {it.stage || it.status}
+                    </span>
+                  </div>
                 </div>
               ))}
+              {visibleItems.length === 0 && (
+                <div className="py-4 text-center text-[11px] text-slate-400">暂无匹配子项</div>
+              )}
             </div>
           )}
 
-          {/* Mini live log stream */}
-          {activeLogs.length > 0 && (
-            <div className="max-h-40 overflow-y-auto rounded-xl bg-slate-900 p-2.5 font-mono text-[10px] leading-relaxed text-slate-200">
-              {activeLogs.slice(-40).map((l, i) => (
-                <div
-                  key={`${l.ts}|${l.seq}|${i}`}
-                  className={
-                    l.data?.level === "error"
-                      ? "text-rose-400"
-                      : l.data?.level === "warn"
-                        ? "text-amber-300"
-                        : "text-slate-200"
-                  }
-                >
-                  <span className="text-slate-500">[{l.ts}]</span>{" "}
-                  {l.data?.email ? (
-                    <span className="text-sky-300">[{String(l.data.email)}]</span>
-                  ) : null}{" "}
-                  {l.data?.message}
-                </div>
-              ))}
+          {/* Mini live log stream with toolbar */}
+          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800 px-2.5 py-1.5 text-[10px] text-slate-300">
+              <input
+                value={logQuery}
+                onChange={(e) => setLogQuery(e.target.value)}
+                placeholder="过滤日志…"
+                className="w-28 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100 outline-none focus:border-violet-500"
+              />
+              <label className="ml-auto inline-flex cursor-pointer items-center gap-1 text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={errorsOnly}
+                  onChange={(e) => setErrorsOnly(e.target.checked)}
+                />
+                仅错误
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !autoFollow;
+                  setAutoFollow(next);
+                  if (next && logBoxRef.current) logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
+                }}
+                className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 ${
+                  autoFollow
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                }`}
+              >
+                {autoFollow ? <ArrowDownToLine className="h-2.5 w-2.5" /> : <Pause className="h-2.5 w-2.5" />}
+                {autoFollow ? "跟随" : "暂停"}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyLogs}
+                className="inline-flex items-center gap-0.5 rounded border border-slate-700 px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
+              >
+                <Copy className="h-2.5 w-2.5" />
+                {copiedFlag ? "已复制" : "复制"}
+              </button>
             </div>
-          )}
+            <div
+              ref={logBoxRef}
+              onScroll={handleLogScroll}
+              className="max-h-48 overflow-y-auto p-2.5 font-mono text-[10px] leading-relaxed text-slate-200"
+            >
+              {activeLogs.length === 0 ? (
+                <div className="text-slate-500">暂无匹配日志…</div>
+              ) : (
+                activeLogs.slice(-100).map((l, i) => (
+                  <div
+                    key={`${l.ts}|${l.seq}|${i}`}
+                    className={
+                      l.data?.level === "error"
+                        ? "text-rose-400"
+                        : l.data?.level === "warn"
+                          ? "text-amber-300"
+                          : "text-slate-200"
+                    }
+                  >
+                    <span className="text-slate-500">[{l.ts}]</span>{" "}
+                    {l.data?.email ? (
+                      <span className="text-sky-300">[{maskEmail(String(l.data.email), hideEmail)}]</span>
+                    ) : null}{" "}
+                    {l.data?.message}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

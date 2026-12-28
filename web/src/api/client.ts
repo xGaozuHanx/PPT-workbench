@@ -1,6 +1,9 @@
 import type {
   AccountDetail,
   AccountsQueryResponse,
+  BusinessMonitorConfig,
+  BusinessMonitorDashboard,
+  BusinessMonitorStatus,
   CodexAuthResponse,
   DatabaseBackupItem,
   DatabaseBackupStatus,
@@ -476,6 +479,51 @@ export const api = {
       message: string;
       status: RtKeeperStatus;
     }>("/api/settings/rt-keeper/run-now", { method: "POST" }),
+
+  getMonitorDashboard: (
+    params: {
+      group?: string;
+      account_type?: string;
+      filter_mode?: string;
+      search?: string;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.group) qs.set("group", params.group);
+    if (params.account_type) qs.set("account_type", params.account_type);
+    if (params.filter_mode) qs.set("filter_mode", params.filter_mode);
+    if (params.search) qs.set("search", params.search);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const q = qs.toString();
+    return req<BusinessMonitorDashboard>(`/api/monitor/dashboard${q ? `?${q}` : ""}`, { signal });
+  },
+
+  getMonitorConfig: () =>
+    req<{ config: BusinessMonitorConfig; status: BusinessMonitorStatus }>("/api/monitor/config"),
+
+  updateMonitorConfig: (patch: Partial<BusinessMonitorConfig> | Record<string, unknown>) =>
+    req<{ ok: boolean; config: BusinessMonitorConfig; status: BusinessMonitorStatus }>("/api/monitor/config", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+
+  triggerMonitorScan: (
+    kind: "quota" | "liveness",
+    body: { groups?: string[]; account_types?: string[]; smart_reset_only_due?: boolean } = {},
+  ) =>
+    req<{
+      ok: boolean;
+      triggered: boolean;
+      kind: string;
+      task_id: string;
+      candidate_count: number;
+      message: string;
+    }>(`/api/monitor/run/${encodeURIComponent(kind)}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   migrateLegacy: () =>
     req<{ migrated: boolean; accounts_count: number; sessions_count: number; backup_path: string }>(

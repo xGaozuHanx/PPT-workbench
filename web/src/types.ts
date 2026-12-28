@@ -465,3 +465,105 @@ export interface HeroSmsStatusResponse {
   countries: HeroSmsCountryQuote[];
   warning?: string;
 }
+
+export interface BusinessMonitorConfig {
+  quota: {
+    enabled: boolean;
+    interval_minutes: number;
+    groups: string[];
+    account_types: string[];
+    concurrency: number;
+    smart_reset_recheck: boolean;
+    low_threshold_pct: number;
+    use_proxy_pool: boolean;
+  };
+  liveness: {
+    enabled: boolean;
+    interval_hours: number;
+    groups: string[];
+    account_types: string[];
+    concurrency: number;
+    only_with_session: boolean;
+    use_proxy_pool: boolean;
+  };
+}
+
+export interface BusinessMonitorKindStatus {
+  enabled: boolean;
+  last_run_at: string;
+  next_run_at: string;
+  last_task_id: string;
+  last_candidate_count: number;
+  last_summary: string;
+}
+
+export interface BusinessMonitorStatus {
+  running: boolean;
+  quota: BusinessMonitorKindStatus;
+  liveness: BusinessMonitorKindStatus;
+}
+
+export interface BusinessMonitorItem {
+  email: string;
+  group: string;
+  account_type: string;
+  status: string;
+  last_activity: string;
+  liveness_status: string;
+  has_session: boolean;
+  has_rt: boolean;
+  plan_exp: number;
+  plan_expires_at: string;
+  expiring_soon: boolean;
+  quota_bucket: "healthy" | "medium" | "low" | "limited" | "unchecked" | string;
+  quota_summary: string;
+  quota_checked_at: string;
+  primary_label: string;
+  primary_remaining_pct: number | null;
+  secondary_label: string;
+  secondary_remaining_pct: number | null;
+  min_remaining_pct: number | null;
+  limit_reached: boolean;
+  reset_at: number;
+  reset_in_seconds: number;
+}
+
+export interface BusinessMonitorDashboard {
+  liveness_summary: {
+    total: number;
+    checked: number;
+    unchecked: number;
+    available: number;
+    session_expired: number;
+    deactivated: number;
+    other_error: number;
+    alive_rate_pct: number;
+    with_rt: number;
+    expiring_7d: number;
+  };
+  quota_summary: {
+    checked: number;
+    unchecked: number;
+    healthy: number;
+    medium: number;
+    low: number;
+    limited: number;
+    reset_due_count: number;
+    next_reset_at: number;
+    next_reset_in_seconds: number;
+    low_threshold_pct: number;
+  };
+  groups: Array<{
+    group: string;
+    total: number;
+    available: number;
+    limited: number;
+    low_quota: number;
+    deactivated: number;
+  }>;
+  total_filtered: number;
+  items: BusinessMonitorItem[];
+  config: BusinessMonitorConfig;
+  status: BusinessMonitorStatus;
+  generated_at: string;
+}

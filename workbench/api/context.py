@@ -13,7 +13,7 @@ from workbench.config import (
     WORKBENCH_DB_PATH,
 )
 from workbench.infra import ProxyService
-from workbench.jobs import EventBus, RtAutoRefreshKeeper, TaskEngine
+from workbench.jobs import BusinessMonitorKeeper, EventBus, RtAutoRefreshKeeper, TaskEngine
 from workbench.storage import (
     AccountsRepo,
     LogsRepo,
@@ -127,6 +127,13 @@ class WorkbenchRuntime:
             self.engine,
             self.bus,
         )
+        self.business_monitor = BusinessMonitorKeeper(
+            self.db,
+            self.accounts,
+            self.settings,
+            self.engine,
+            self.bus,
+        )
 
         self.migration_report = None
         if auto_migrate_legacy:
@@ -170,8 +177,10 @@ class WorkbenchRuntime:
 
             self.backups.trigger_startup_backup_async(on_complete=_on_auto_backup)
         self.rt_keeper.start()
+        self.business_monitor.start()
 
     def close(self) -> None:
+        self.business_monitor.stop(timeout=2.0)
         self.rt_keeper.stop(timeout=2.0)
         shutdown_engine = getattr(self.engine, "shutdown", None)
         if callable(shutdown_engine):

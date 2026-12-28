@@ -229,11 +229,15 @@ class SettingsService:
 
     def get_health(self) -> dict[str, Any]:
         stats = self.rt.accounts.get_stats()
+        get_metrics = getattr(self.rt.engine, "get_runtime_metrics", None)
+        get_subs = getattr(self.rt.bus, "subscriber_count", None)
         return {
             "ok": True,
             "version": __version__,
             "db_path": str(self.rt.db.db_path),
             "active_tasks": len(self.rt.engine.active_task_ids()),
+            "runtime": get_metrics() if callable(get_metrics) else {},
+            "sse_subscribers": get_subs() if callable(get_subs) else 0,
             "stats": stats,
             "rt_keeper": self.rt.rt_keeper.get_status(),
         }
@@ -259,6 +263,10 @@ class SettingsService:
                     inv = getattr(self.rt.rt_keeper, "invalidate_cache", None)
                     if callable(inv):
                         inv()
+                mon = getattr(self.rt, "business_monitor", None)
+                notify_mon = getattr(mon, "notify_config_changed", None)
+                if callable(notify_mon):
+                    notify_mon()
         return {"ok": True, "values": _mask_settings_values(self.rt.settings.get_all())}
 
     def precheck_proxies(

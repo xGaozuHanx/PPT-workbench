@@ -39,6 +39,8 @@ interface Props {
   onChangeSelected: (emails: string[]) => void;
   onVisibleEmailsChange?: (emails: string[]) => void;
   onStatsChange?: (stats: AccountStats | undefined) => void;
+  onActiveFiltersChange?: (filters: FilterPresetValues) => void;
+  onDockVisibleChange?: (visible: boolean) => void;
   onInspectAccount: (email: string) => void;
   onOpenImport: () => void;
   onOpenExport: () => void;
@@ -64,6 +66,8 @@ export const AccountsPage = memo(function AccountsPage({
   onChangeSelected,
   onVisibleEmailsChange,
   onStatsChange,
+  onActiveFiltersChange,
+  onDockVisibleChange,
   onInspectAccount,
   onOpenImport,
   onOpenExport,
@@ -79,6 +83,12 @@ export const AccountsPage = memo(function AccountsPage({
   }>({});
   const [viewMode, setViewMode] = useState<"cards" | "table">(readViewMode);
   const [showBackTop, setShowBackTop] = useState(false);
+  const [dockVisible, setDockVisible] = useState(false);
+
+  const handleDockVisibleChange = (visible: boolean) => {
+    setDockVisible(visible);
+    onDockVisibleChange?.(visible);
+  };
 
   useEffect(() => {
     const onScroll = () => {
@@ -93,7 +103,7 @@ export const AccountsPage = memo(function AccountsPage({
   useEffect(() => {
     if (selectedEmails.length === 0 || batchModal !== null) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
         return;
@@ -132,6 +142,33 @@ export const AccountsPage = memo(function AccountsPage({
   useEffect(() => {
     onStatsChange?.(table.stats);
   }, [table.stats, onStatsChange]);
+
+  useEffect(() => {
+    onActiveFiltersChange?.({
+      group: table.filters.group,
+      accountType: table.filters.accountType,
+      stage: table.filters.stage,
+      mfa: table.filters.mfa,
+      phone: table.filters.phone,
+      iq: table.filters.iq,
+      promo: table.filters.promo,
+      rt: table.filters.rt,
+      timeRange: table.filters.timeRange,
+      search: table.filters.search,
+    });
+  }, [
+    table.filters.group,
+    table.filters.accountType,
+    table.filters.stage,
+    table.filters.mfa,
+    table.filters.phone,
+    table.filters.iq,
+    table.filters.promo,
+    table.filters.rt,
+    table.filters.timeRange,
+    table.filters.search,
+    onActiveFiltersChange,
+  ]);
 
   const handleConfirmDelete = async () => {
     if (selectedEmails.length === 0) return;
@@ -233,6 +270,7 @@ export const AccountsPage = memo(function AccountsPage({
         }}
         onRunTask={onRunTask}
         onGoPipeline={onGoPipeline}
+        onDockVisibleChange={handleDockVisibleChange}
         onToast={onToast}
       />
 
@@ -286,7 +324,7 @@ export const AccountsPage = memo(function AccountsPage({
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
               title="回到顶部"
               className={`fixed right-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-indigo-200/80 bg-white/90 text-indigo-600 shadow-lg backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-indigo-600 hover:text-white ${
-                selectedEmails.length > 0 ? "bottom-20" : "bottom-6"
+                dockVisible ? "bottom-20" : "bottom-6"
               }`}
             >
               <ArrowUp className="h-4 w-4" />

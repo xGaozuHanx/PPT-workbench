@@ -136,6 +136,18 @@ class EventBus:
         out.reverse()
         return out
 
+    def events_after(self, last_seq: int, *, limit: int = 500) -> list[dict[str, Any]]:
+        """Return historical events with ``seq > last_seq`` in chronological order for SSE replay."""
+        since = max(0, int(last_seq or 0))
+        cap = max(1, min(2000, int(limit or 500)))
+        with self._lock:
+            matched = [evt for evt in self._history if int(evt.get("seq") or 0) > since]
+        return matched[-cap:]
+
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subscribers) + len(self._async_subscribers)
+
     def subscribe(self, *, maxsize: int = 400) -> queue.Queue[dict[str, Any]]:
         q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=maxsize)
         with self._lock:

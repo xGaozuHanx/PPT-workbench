@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  HeartPulse,
   Layers,
   Moon,
   PanelLeftClose,
@@ -25,10 +26,11 @@ import type { ThemePreference } from "../hooks/useTheme";
 import { togglePrivacyMask, usePrivacyMask } from "../store/privacyStore";
 import type { AccountStats } from "../types";
 
-export type NavTab = "accounts" | "pipeline" | "tasks" | "settings";
+export type NavTab = "accounts" | "monitor" | "pipeline" | "tasks" | "settings";
 
 interface Props {
   activeTab: NavTab;
+  activeFilters?: FilterPresetValues | null;
   onSelectTab: (tab: NavTab) => void;
   runningCount: number;
   sseConnected: boolean;
@@ -39,6 +41,25 @@ interface Props {
   onToggleFx: () => void;
   onOpenPalette: () => void;
   onQuickSmartFilter: (label: string, preset: FilterPresetValues) => void;
+}
+
+function isSmartPresetActive(
+  activeFilters: FilterPresetValues | null | undefined,
+  preset: FilterPresetValues,
+): boolean {
+  if (!activeFilters) return false;
+  return (
+    (activeFilters.group || "") === (preset.group || "") &&
+    (activeFilters.accountType || "") === (preset.accountType || "") &&
+    (activeFilters.stage || "") === (preset.stage || "") &&
+    (activeFilters.mfa || "") === (preset.mfa || "") &&
+    (activeFilters.phone || "") === (preset.phone || "") &&
+    (activeFilters.iq || "") === (preset.iq || "") &&
+    (activeFilters.promo || "") === (preset.promo || "") &&
+    (activeFilters.rt || "") === (preset.rt || "") &&
+    (activeFilters.timeRange || "") === (preset.timeRange || "") &&
+    (activeFilters.search || "") === (preset.search || "")
+  );
 }
 
 const SIDEBAR_COLLAPSED_KEY = "workbench_sidebar_collapsed_v1";
@@ -52,6 +73,7 @@ function readCollapsed(): boolean {
 
 export function SpatialSidebar({
   activeTab,
+  activeFilters,
   onSelectTab,
   runningCount,
   sseConnected,
@@ -74,6 +96,7 @@ export function SpatialSidebar({
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Users; badge?: number }> = [
     { id: "accounts", label: "账号工作台", icon: Users },
+    { id: "monitor", label: "业务监控", icon: HeartPulse },
     { id: "pipeline", label: "流水线编排", icon: Workflow },
     { id: "tasks", label: "任务与日志", icon: Activity, badge: runningCount },
     { id: "settings", label: "系统设置", icon: Settings },
@@ -278,13 +301,21 @@ export function SpatialSidebar({
           <div className="space-y-0.5">
             {smartFolders.map((sf) => {
               const Icon = sf.icon;
+              const isActive = activeTab === "accounts" && isSmartPresetActive(activeFilters, sf.preset);
               return (
                 <button
                   key={sf.id}
                   type="button"
                   onClick={() => onQuickSmartFilter(sf.label, sf.preset)}
-                  className="group flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[11.5px] font-medium text-slate-600 transition hover:bg-indigo-50/70 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white"
+                  className={`group relative flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[11.5px] font-medium transition ${
+                    isActive
+                      ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-300/70 dark:bg-indigo-500/25 dark:text-white dark:ring-cyan-400/40"
+                      : "text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white"
+                  }`}
                 >
+                  {isActive && (
+                    <span className="absolute left-0 top-1/2 h-3.5 w-0.5 -translate-y-1/2 rounded-r-full bg-indigo-500 dark:bg-cyan-400" />
+                  )}
                   <span className="flex items-center gap-2 min-w-0">
                     <Icon className={`h-3.5 w-3.5 shrink-0 ${sf.tone}`} />
                     <span className="truncate">{sf.label}</span>
@@ -294,7 +325,9 @@ export function SpatialSidebar({
                       className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold ${
                         sf.pulse
                           ? "bg-rose-50 text-rose-600 ring-1 ring-rose-300/70"
-                          : "bg-slate-100/90 text-slate-500 group-hover:bg-white group-hover:text-indigo-600"
+                          : isActive
+                            ? "bg-white text-indigo-700 shadow-2xs dark:bg-indigo-500/40 dark:text-white"
+                            : "bg-slate-100/90 text-slate-500 group-hover:bg-white group-hover:text-indigo-600"
                       }`}
                     >
                       {sf.pulse && <span className="status-dot status-dot-rose animate-pulse" />}

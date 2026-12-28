@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
 import { summarizeStepConfig } from "../pipeline/PipelineNodeInspector";
+import { getTaskKindLabel, TASK_KIND_FULL_LABELS, TASK_KIND_SHORT_LABELS } from "../../utils/taskLabels";
 
 describe("Block 1 API contracts & split helpers", () => {
   afterEach(() => {
@@ -81,5 +82,12 @@ describe("Block 1 API contracts & split helpers", () => {
       "待填写新密码",
       "无头",
     ]);
+  });
+
+  it("keeps short and full task kind labels in sync", () => {
+    expect(Object.keys(TASK_KIND_FULL_LABELS).sort()).toEqual(Object.keys(TASK_KIND_SHORT_LABELS).sort());
+    expect(getTaskKindLabel("protocol_login", "short")).toBe("协议登录");
+    expect(getTaskKindLabel("protocol_login", "full")).toBe("纯 HTTP 协议登录");
+    expect(getTaskKindLabel("unknown_kind", "full")).toBe("unknown_kind");
   });
 });

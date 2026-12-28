@@ -6,6 +6,7 @@ import { PipelineNodeToolbox } from "../components/pipeline/PipelineNodeToolbox"
 import { PipelinePresetsBar } from "../components/pipeline/PipelinePresetsBar";
 import { PipelineStepCard } from "../components/pipeline/PipelineStepCard";
 import { PipelineTargetPreview } from "../components/pipeline/PipelineTargetPreview";
+import type { PushToastOptions, ToastTone } from "../hooks/useToastStack";
 import {
   buildHeroSmsCacheKey,
   getCachedHeroSmsStatus,
@@ -25,11 +26,12 @@ interface Props {
   selectedEmails: string[];
   onChangeSelected: (emails: string[]) => void;
   tasks: TaskRecord[];
+  focusTaskRequest?: { seq: number; taskId: string } | null;
   onRunTask: (kind: string, emails: string[], config?: Record<string, unknown>) => Promise<TaskRecord | null | void> | void;
   onCancelTask: (taskId: string) => void;
   onRetryFailed: (taskId: string) => void;
   onGoAccounts: () => void;
-  onToast: (msg: string, tone?: "ok" | "err") => void;
+  onToast: (msg: string, tone?: ToastTone, options?: PushToastOptions) => void;
 }
 
 let uidSeq = 1;
@@ -54,6 +56,7 @@ export function PipelinePage({
   selectedEmails,
   onChangeSelected,
   tasks,
+  focusTaskRequest,
   onRunTask,
   onCancelTask,
   onRetryFailed,
@@ -181,6 +184,12 @@ export function PipelinePage({
     if (!activeTaskId && pipelineTasks.length > 0) setActiveTaskId(pipelineTasks[0].task_id);
   }, [activeTaskId, pipelineTasks]);
 
+  useEffect(() => {
+    if (focusTaskRequest?.taskId) {
+      setActiveTaskId(focusTaskRequest.taskId);
+    }
+  }, [focusTaskRequest]);
+
   const enabledSteps = useMemo(() => steps.filter((s) => s.enabled), [steps]);
   const hasPhoneVerifyStep = useMemo(() => steps.some((s) => s.id === "phone_verify"), [steps]);
   useEffect(() => {
@@ -280,8 +289,21 @@ export function PipelinePage({
                 <button
                   type="button"
                   onClick={() => {
+                    const snapshot = steps.map((s) => ({ ...s, config: { ...s.config } }));
+                    const prevExpanded = expandedUid;
                     setSteps([]);
                     setExpandedUid(null);
+                    onToast(`已清空画布（原 ${snapshot.length} 个节点）`, "info", {
+                      durationMs: 8000,
+                      action: {
+                        label: "撤销",
+                        onClick: () => {
+                          setSteps(snapshot);
+                          setExpandedUid(prevExpanded);
+                          onToast("已恢复流水线画布");
+                        },
+                      },
+                    });
                   }}
                   className="text-rose-600 hover:underline"
                 >

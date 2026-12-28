@@ -10,6 +10,15 @@ import type { LogEvent } from "../types";
  * an 80ms / animation-frame batch window to avoid layout thrashing.
  */
 
+export interface TaskItemEvent {
+  task_id: string;
+  email: string;
+  status?: string;
+  stage?: string;
+  message?: string;
+  elapsed_ms?: number;
+}
+
 const MAX_LOGS = 650;
 const FLUSH_WINDOW_MS = 80;
 
@@ -18,19 +27,36 @@ let _pendingLogs: LogEvent[] = [];
 let _flushTimer: number | null = null;
 let _flushRaf: number | null = null;
 const _logListeners = new Set<() => void>();
+const _taskItemListeners = new Set<(evt: TaskItemEvent) => void>();
 
 function logDedupKey(item: LogEvent): string {
-  return `${item.ts || ""}|${item.seq ?? ""}|${String(item.data?.message || "")}`;
+  if (typeof item.seq === "number" && item.seq > 0) {
+    return `seq:${item.seq}`;
+  }
+  return `hist:${Number(item.epoch || 0).toFixed(3)}|${item.ts || ""}|${String(item.data?.email || "")}|${String(item.data?.message || "")}`;
 }
 
-function mergeLogs(base: LogEvent[], incoming: LogEvent[]): LogEvent[] {
+export function mergeOrderedLogs(base: LogEvent[], incoming: LogEvent[], maxItems = MAX_LOGS): LogEvent[] {
   const byKey = new Map<string, LogEvent>();
-  for (const item of base) {
-    byKey.set(logDedupKey(item), item);
-  }
-  for (const item of incoming) {
-    byKey.set(logDedupKey(item), item);
-  }
+  const byFallback = new Map<string, string>();
+  const add = (item: LogEvent) => {
+    const key = logDedupKey(item);
+    const fallback = `${item.ts || ""}|${String(item.data?.email || "")}|${String(item.data?.message || "")}`;
+    if (key.startsWith("seq:")) {
+      const existingHist = byFallback.get(fallback);
+      if (existingHist && existingHist.startsWith("hist:")) {
+        byKey.delete(existingHist);
+      }
+      byKey.set(key, item);
+      byFallback.set(fallback, key);
+      return;
+    }
+    if (byFallback.has(fallback)) return;
+    byKey.set(key, item);
+    byFallback.set(fallback, key);
+  };
+  for (const item of base) add(item);
+  for (const item of incoming) add(item);
   const merged = Array.from(byKey.values());
   merged.sort((a, b) => {
     const ea = Number(a.epoch || 0);
@@ -41,7 +67,11 @@ function mergeLogs(base: LogEvent[], incoming: LogEvent[]): LogEvent[] {
     if (ta !== tb) return ta.localeCompare(tb);
     return (a.seq || 0) - (b.seq || 0);
   });
-  return merged.slice(-MAX_LOGS);
+  return merged.slice(-maxItems);
+}
+
+function mergeLogs(base: LogEvent[], incoming: LogEvent[]): LogEvent[] {
+  return mergeOrderedLogs(base, incoming, MAX_LOGS);
 }
 
 function emitLogs() {
@@ -145,4 +175,20 @@ function getLogsSnapshot(): LogEvent[] {
 
 export function useEventLogs(): LogEvent[] {
   return useSyncExternalStore(subscribeLogs, getLogsSnapshot, getLogsSnapshot);
+}
+
+export function pushTaskItemEvent(evt: TaskItemEvent) {
+  if (!evt?.task_id || !evt?.email) return;
+  for (const fn of _taskItemListeners) {
+    try {
+      fn(evt);
+    } catch {}
+  }
+}
+
+export function subscribeTaskItemEvents(listener: (evt: TaskItemEvent) => void): () => void {
+  _taskItemListeners.add(listener);
+  return () => {
+    _taskItemListeners.delete(listener);
+  };
 }

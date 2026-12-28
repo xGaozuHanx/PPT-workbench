@@ -39,6 +39,7 @@ interface Props {
   onBatchPromo: (defaults: { concurrency: number; autoRelogin: boolean; useProxyPool: boolean }) => void;
   onRunTask: (kind: string, emails: string[], config?: Record<string, unknown>) => void;
   onGoPipeline: () => void;
+  onDockVisibleChange?: (visible: boolean) => void;
   onToast: (msg: string, tone?: "ok" | "err") => void;
 }
 
@@ -57,6 +58,7 @@ export function AccountBatchBar({
   onBatchPromo,
   onRunTask,
   onGoPipeline,
+  onDockVisibleChange,
   onToast,
 }: Props) {
   const [concurrency, setConcurrency] = useState(4);
@@ -66,6 +68,7 @@ export function AccountBatchBar({
   const [openMenu, setOpenMenu] = useState<MenuId>("");
   const [dockMenu, setDockMenu] = useState<DockMenuId>("");
   const [showDockRegisterBar, setShowDockRegisterBar] = useState(false);
+  const [topBarVisible, setTopBarVisible] = useState(true);
   const barRef = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
@@ -79,6 +82,34 @@ export function AccountBatchBar({
 
   const [copyingKind, setCopyingKind] = useState<"" | "email" | "at" | "rt" | "session">("");
   const [copiedKind, setCopiedKind] = useState<"" | "email" | "at" | "rt" | "session">("");
+
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setTopBarVisible(entry.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!openMenu && !dockMenu && !showDockRegisterBar) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (openMenu) setOpenMenu("");
+      if (dockMenu) setDockMenu("");
+      if (showDockRegisterBar) setShowDockRegisterBar(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [openMenu, dockMenu, showDockRegisterBar]);
 
   useEffect(() => {
     if (!openMenu && !dockMenu) return;
@@ -96,11 +127,18 @@ export function AccountBatchBar({
   }, [openMenu, dockMenu]);
 
   useEffect(() => {
-    if (selectedEmails.length === 0) {
+    if (selectedEmails.length === 0 || topBarVisible) {
       setDockMenu("");
       setShowDockRegisterBar(false);
     }
-  }, [selectedEmails.length]);
+  }, [selectedEmails.length, topBarVisible]);
+
+  const showFloatingDock = selectedEmails.length > 0 && !topBarVisible;
+
+  useEffect(() => {
+    onDockVisibleChange?.(showFloatingDock);
+    return () => onDockVisibleChange?.(false);
+  }, [showFloatingDock, onDockVisibleChange]);
 
   const writeClipboard = async (text: string) => {
     const ok = await copyToClipboard(text);
@@ -639,8 +677,8 @@ export function AccountBatchBar({
           </button>
         </div>
       )}
-      {/* Full-capability Floating Bottom Action Dock (portaled to document.body so fixed never breaks) */}
-      {hasSelection &&
+      {/* Full-capability Floating Bottom Action Dock (shown only when top batch bar scrolls out of view) */}
+      {showFloatingDock &&
         (() => {
           const dockNode = (
             <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">

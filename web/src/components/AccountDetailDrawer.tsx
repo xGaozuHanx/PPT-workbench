@@ -12,6 +12,7 @@ import { AccountSummaryCard } from "./account-detail/AccountSummaryCard";
 interface Props {
   email: string | null;
   emailList?: string[];
+  refreshSignal?: number;
   onNavigateEmail?: (email: string) => void;
   onClose: () => void;
   onRunTask: (kind: string, emails: string[], config?: Record<string, unknown>) => void;
@@ -21,6 +22,7 @@ interface Props {
 export function AccountDetailDrawer({
   email,
   emailList = [],
+  refreshSignal = 0,
   onNavigateEmail,
   onClose,
   onRunTask,
@@ -35,6 +37,9 @@ export function AccountDetailDrawer({
 
   const activeEmailRef = useRef<string | null>(email);
   activeEmailRef.current = email;
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  const lastRefreshSignalRef = useRef(refreshSignal);
   const reqSeqRef = useRef(0);
   const detailAbortRef = useRef<AbortController | null>(null);
   const skipNextEffectFetchRef = useRef<string | null>(null);
@@ -125,6 +130,19 @@ export function AccountDetailDrawer({
       detailAbortRef.current?.abort();
     };
   }, []);
+
+  // Auto-refresh open drawer silently when SSE reports account/task updates
+  useEffect(() => {
+    if (refreshSignal === lastRefreshSignalRef.current) return;
+    lastRefreshSignalRef.current = refreshSignal;
+    if (!email) return;
+    const timer = window.setTimeout(() => {
+      if (activeEmailRef.current === email) {
+        void loadDetail(email, revealRef.current);
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [refreshSignal, email, loadDetail]);
 
   // Live 2FA code: local 1s countdown, only requests backend on open/switch, expiry (remaining <= 1), or tab restore
   useEffect(() => {

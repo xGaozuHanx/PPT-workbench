@@ -7,23 +7,33 @@ import {
   Copy,
   Download,
   FileWarning,
+  Filter,
   Loader2,
   Pause,
   RefreshCw,
   RotateCcw,
   Terminal,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
 import { api, isAbortError } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { clearEventLogs, clearEventLogsByTask, useEventLogs } from "../store/eventStore";
+import {
+  clearEventLogs,
+  clearEventLogsByTask,
+  mergeOrderedLogs,
+  subscribeTaskItemEvents,
+  useEventLogs,
+} from "../store/eventStore";
 import { maskEmail, usePrivacyMask } from "../store/privacyStore";
 import type { LogEvent, TaskRecord } from "../types";
 import { copyToClipboard } from "../utils/clipboard";
+import { getTaskKindLabel } from "../utils/taskLabels";
 
 interface Props {
   tasks: TaskRecord[];
+  focusTaskRequest?: { seq: number; taskId: string } | null;
   onRefreshTasks: () => void;
   onCancelTask: (taskId: string) => void;
   onRetryFailed: (taskId: string) => void;
@@ -31,30 +41,12 @@ interface Props {
   onToast: (msg: string, tone?: "ok" | "err") => void;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  protocol_login: "纯 HTTP 协议登录",
-  protocol_mfa: "纯 HTTP 开通 2FA",
-  rotate_mfa: "修改 / 换绑 2FA",
-  phone_verify: "手机号接码验证",
-  logout_devices: "踢出设备会话",
-  promo_check: "优惠/Plus 检测",
-  liveness: "账号测活",
-  iq_check: "智商/降智检测",
-  quota_check: "剩余额度查询",
-  rebind: "官方邮箱换绑",
-  device_auth: "设备码授权",
-  set_group: "自动改分组",
-  pipeline: "组合流水线",
-  register: "浏览器新号注册",
-  password_update: "GPT 改密码",
-  rt_auth: "RT 授权",
-  rt_refresh: "RT 刷新 AT",
-};
-
 type TaskFilter = "all" | "running" | "failed";
+type LogLevelFilter = "all" | "warn_error" | "error";
 
 export function TasksLogsPage({
   tasks,
+  focusTaskRequest,
   onRefreshTasks,
   onCancelTask,
   onRetryFailed,
@@ -68,16 +60,38 @@ export function TasksLogsPage({
   const [taskDetail, setTaskDetail] = useState<TaskRecord | null>(null);
   const [taskHistoryLogs, setTaskHistoryLogs] = useState<LogEvent[] | null>(null);
   const [failedItemsOnly, setFailedItemsOnly] = useState(false);
-  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [logLevel, setLogLevel] = useState<LogLevelFilter>("all");
+  const [focusedEmail, setFocusedEmail] = useState("");
   const [logFilter, setLogFilter] = useState("");
   const [exportingDiag, setExportingDiag] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
+  const taskListRef = useRef<HTMLDivElement | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
   const detailThrottleTimerRef = useRef<number | null>(null);
   const lastDetailTaskIdRef = useRef<string>("");
   const lastDetailFetchAtRef = useRef<number>(0);
+
+  // Auto-select & scroll into view when navigated here from global task strip or Toast action
+  useEffect(() => {
+    const targetId = focusTaskRequest?.taskId;
+    if (!targetId) return;
+    setTaskFilter("all");
+    setSelectedTaskId(targetId);
+    const raf = window.requestAnimationFrame(() => {
+      const container = taskListRef.current;
+      if (!container) return;
+      const nodes = container.querySelectorAll<HTMLElement>("[data-task-id]");
+      for (const node of nodes) {
+        if (node.dataset.taskId === targetId) {
+          node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          break;
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusTaskRequest]);
 
   const selectedTask = useMemo(
     () => (selectedTaskId ? tasks.find((t) => t.task_id === selectedTaskId) || null : null),
@@ -99,6 +113,7 @@ export function TasksLogsPage({
 
   // 1) Fetch persisted task logs ONLY once when selectedTaskId changes (subsequent live logs merge from useEventLogs)
   useEffect(() => {
+    setFocusedEmail("");
     if (!selectedTaskId) {
       setTaskHistoryLogs(null);
       return;
@@ -111,6 +126,31 @@ export function TasksLogsPage({
         if (!isAbortError(e)) setTaskHistoryLogs([]);
       });
     return () => ac.abort();
+  }, [selectedTaskId]);
+
+  // 1b) Patch selected task detail items in real time when SSE task_item stage/status events arrive
+  useEffect(() => {
+    if (!selectedTaskId) return;
+    return subscribeTaskItemEvents((evt) => {
+      if (evt.task_id !== selectedTaskId) return;
+      const targetLow = evt.email.toLowerCase();
+      setTaskDetail((prev) => {
+        if (!prev || prev.task_id !== selectedTaskId || !Array.isArray(prev.items)) return prev;
+        let changed = false;
+        const nextItems = prev.items.map((it) => {
+          if (it.email.toLowerCase() !== targetLow) return it;
+          changed = true;
+          return {
+            ...it,
+            ...(evt.status !== undefined ? { status: evt.status } : {}),
+            ...(evt.stage !== undefined ? { stage: evt.stage } : {}),
+            ...(evt.message !== undefined ? { message: evt.message } : {}),
+            ...(typeof evt.elapsed_ms === "number" ? { elapsed_ms: evt.elapsed_ms } : {}),
+          };
+        });
+        return changed ? { ...prev, items: nextItems } : prev;
+      });
+    });
   }, [selectedTaskId]);
 
   // 2) Fetch task detail immediately on selection change, and 800ms-throttled when its own progress fingerprint changes
@@ -191,23 +231,18 @@ export function TasksLogsPage({
   // Merge persisted SQLite logs for the selected task with any newer live SSE logs
   const activeLogSource = useMemo(() => {
     if (!selectedTaskId || !taskHistoryLogs) return logs;
-    const byKey = new Map<string, LogEvent>();
-    for (const item of taskHistoryLogs) {
-      byKey.set(`${item.ts}|${item.data?.email || ""}|${item.data?.message || ""}`, item);
-    }
-    for (const item of logs) {
-      if (item.data?.task_id === selectedTaskId) {
-        byKey.set(`${item.ts}|${item.data?.email || ""}|${item.data?.message || ""}`, item);
-      }
-    }
-    return Array.from(byKey.values());
+    const liveForTask = logs.filter((item) => item.data?.task_id === selectedTaskId);
+    return mergeOrderedLogs(taskHistoryLogs, liveForTask, 2000);
   }, [selectedTaskId, taskHistoryLogs, logs]);
 
   const filteredLogs = useMemo(
     () =>
       activeLogSource.filter((l) => {
-        if (errorsOnly && (l.data?.level || "") !== "error") return false;
+        const lvl = String(l.data?.level || "info").toLowerCase();
+        if (logLevel === "error" && lvl !== "error") return false;
+        if (logLevel === "warn_error" && lvl !== "error" && lvl !== "warn") return false;
         if (selectedTaskId && l.data?.task_id && l.data.task_id !== selectedTaskId) return false;
+        if (focusedEmail && String(l.data?.email || "").toLowerCase() !== focusedEmail.toLowerCase()) return false;
         if (logFilter.trim()) {
           const q = logFilter.trim().toLowerCase();
           const hay = `${l.data?.email || ""} ${l.data?.message || ""}`.toLowerCase();
@@ -215,7 +250,7 @@ export function TasksLogsPage({
         }
         return true;
       }),
-    [activeLogSource, errorsOnly, selectedTaskId, logFilter],
+    [activeLogSource, logLevel, selectedTaskId, focusedEmail, logFilter],
   );
 
   // Auto-scroll to bottom when new logs arrive while autoFollow is active
@@ -249,7 +284,10 @@ export function TasksLogsPage({
       return;
     }
     const text = filteredLogs
-      .map((l) => `[${l.ts}] ${l.data?.email ? `[${String(l.data.email)}] ` : ""}${String(l.data?.message || "")}`)
+      .map((l) => {
+        const em = l.data?.email ? `[${maskEmail(String(l.data.email), hideEmail)}] ` : "";
+        return `[${l.ts}] ${em}${String(l.data?.message || "")}`;
+      })
       .join("\n");
     void copyToClipboard(text).then((ok) =>
       onToast(ok ? `已复制当前显示的 ${filteredLogs.length} 条日志` : "复制失败", ok ? "ok" : "err"),
@@ -261,7 +299,7 @@ export function TasksLogsPage({
     try {
       const bundle = await api.exportDiagnosticLogs({
         task_id: selectedTaskId || undefined,
-        level: overrideLevel ?? (errorsOnly ? "error" : undefined),
+        level: overrideLevel ?? (logLevel === "error" ? "error" : undefined),
         search: logFilter.trim() || undefined,
         limit: 5000,
       });
@@ -368,7 +406,7 @@ export function TasksLogsPage({
           </button>
         </div>
 
-        <div className="max-h-[calc(100vh-200px)] space-y-2.5 overflow-y-auto pr-1">
+        <div ref={taskListRef} className="max-h-[calc(100vh-200px)] space-y-2.5 overflow-y-auto pr-1">
           {visibleTasks.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white py-12 text-center text-xs text-slate-400">
               {tasks.length === 0
@@ -385,6 +423,7 @@ export function TasksLogsPage({
               return (
                 <div
                   key={t.task_id}
+                  data-task-id={t.task_id}
                   onClick={() => setSelectedTaskId(active ? "" : t.task_id)}
                   className={`cursor-pointer rounded-xl border bg-white p-3.5 shadow-2xs transition ${
                     active ? "border-indigo-500 ring-1 ring-indigo-200" : "border-slate-200 hover:border-slate-300"
@@ -392,7 +431,7 @@ export function TasksLogsPage({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-xs text-slate-900">
-                      {KIND_LABELS[t.kind] || t.kind}
+                      {getTaskKindLabel(t.kind, "full")}
                       <span className="ml-2 font-mono text-[11px] font-normal text-slate-400">{t.task_id}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -458,7 +497,7 @@ export function TasksLogsPage({
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700">
               <span>
-                子项明细 · {KIND_LABELS[taskDetail.kind] || taskDetail.kind} ({visibleDetailItems.length}/
+                子项明细 · {getTaskKindLabel(taskDetail.kind, "full")} ({visibleDetailItems.length}/
                 {taskDetail.items.length})
               </span>
               <div className="flex items-center gap-3">
@@ -492,31 +531,48 @@ export function TasksLogsPage({
             <div className="max-h-56 overflow-y-auto">
               <table className="w-full text-left text-xs">
                 <tbody className="divide-y divide-slate-100">
-                  {visibleDetailItems.map((it) => (
-                    <tr key={it.email} className="hover:bg-indigo-50/40">
+                  {visibleDetailItems.map((it) => {
+                    const isFocused = focusedEmail.toLowerCase() === it.email.toLowerCase();
+                    return (
+                    <tr key={it.email} className={isFocused ? "bg-indigo-50/70" : "hover:bg-indigo-50/40"}>
                       <td className="px-3 py-1.5 font-mono text-slate-800">
-                        {onInspectAccount ? (
+                        <div className="flex items-center gap-1.5">
+                          {onInspectAccount ? (
+                            <button
+                              type="button"
+                              onClick={() => onInspectAccount(it.email)}
+                              title="点击打开账号详情抽屉"
+                              className="text-left hover:text-indigo-600 hover:underline"
+                            >
+                              {maskEmail(it.email, hideEmail)}
+                            </button>
+                          ) : (
+                            maskEmail(it.email, hideEmail)
+                          )}
                           <button
                             type="button"
-                            onClick={() => onInspectAccount(it.email)}
-                            title="点击打开账号详情抽屉"
-                            className="text-left hover:text-indigo-600 hover:underline"
+                            onClick={() => setFocusedEmail(isFocused ? "" : it.email)}
+                            title={isFocused ? "取消单账号日志过滤" : "只看该账号的实时日志"}
+                            className={`rounded p-0.5 transition ${
+                              isFocused
+                                ? "bg-indigo-600 text-white"
+                                : "text-slate-400 hover:bg-slate-200/70 hover:text-indigo-600"
+                            }`}
                           >
-                            {maskEmail(it.email, hideEmail)}
+                            <Filter className="h-3 w-3" />
                           </button>
-                        ) : (
-                          maskEmail(it.email, hideEmail)
-                        )}
+                        </div>
                       </td>
                       <td className="px-2 py-1.5">{statusPill(it.status)}</td>
-                      <td className="max-w-[260px] truncate px-2 py-1.5 text-slate-600" title={it.message}>
-                        {it.message || it.stage || "—"}
+                      <td className="max-w-[260px] truncate px-2 py-1.5 text-slate-600" title={it.message || it.stage}>
+                        {it.status === "running" && it.stage ? it.stage : it.message || it.stage || "—"}
                       </td>
                       <td className="px-3 py-1.5 text-right font-mono text-[11px] text-slate-400">
                         {it.elapsed_ms ? `${(it.elapsed_ms / 1000).toFixed(1)}s` : "—"}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {visibleDetailItems.length === 0 && (
                     <tr>
                       <td colSpan={4} className="py-6 text-center text-xs text-slate-400">
@@ -540,10 +596,39 @@ export function TasksLogsPage({
               placeholder="过滤邮箱或关键词…"
               className="ml-1 w-40 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-xs text-slate-100 outline-none focus:border-indigo-500"
             />
-            <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
-              <input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} />
-              仅错误
-            </label>
+            {focusedEmail && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/25 px-2 py-0.5 font-mono text-[10px] text-indigo-200 ring-1 ring-indigo-400/40">
+                {maskEmail(focusedEmail, hideEmail)}
+                <button
+                  type="button"
+                  onClick={() => setFocusedEmail("")}
+                  className="hover:text-white"
+                  title="取消账号过滤"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            <div className="ml-auto inline-flex rounded border border-slate-700 bg-slate-900 p-0.5 text-[10px]">
+              {(
+                [
+                  { id: "all", label: "全部" },
+                  { id: "warn_error", label: "警/错" },
+                  { id: "error", label: "仅错误" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLogLevel(opt.id)}
+                  className={`rounded px-1.5 py-0.5 transition ${
+                    logLevel === opt.id ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => (autoFollow ? setAutoFollow(false) : jumpToBottom())}
@@ -620,7 +705,7 @@ export function TasksLogsPage({
                   >
                     <span className="text-slate-500">[{l.ts}]</span>{" "}
                     {l.data?.email ? (
-                      <span className="text-sky-400">[{String(l.data.email)}]</span>
+                      <span className="text-sky-400">[{maskEmail(String(l.data.email), hideEmail)}]</span>
                     ) : null}{" "}
                     <span>{String(l.data?.message || "")}</span>
                   </div>

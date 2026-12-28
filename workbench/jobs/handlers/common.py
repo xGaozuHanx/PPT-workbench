@@ -30,6 +30,9 @@ class _PoolLease:
         sem = self._engine._browser_sem if target == "browser" else self._engine._protocol_sem
         self._engine._acquire_cancellable(sem, self._stop_event)
         self.pool = target
+        on_pool = getattr(self._engine, "_adjust_pool_in_use", None)
+        if callable(on_pool):
+            on_pool(target, 1)
 
     def switch_to(self, pool: str) -> None:
         target = "browser" if pool == "browser" else "protocol"
@@ -42,8 +45,12 @@ class _PoolLease:
     def release(self) -> None:
         if self.pool is None:
             return
-        sem = self._engine._browser_sem if self.pool == "browser" else self._engine._protocol_sem
+        released_pool = self.pool
+        sem = self._engine._browser_sem if released_pool == "browser" else self._engine._protocol_sem
         self.pool = None
+        on_pool = getattr(self._engine, "_adjust_pool_in_use", None)
+        if callable(on_pool):
+            on_pool(released_pool, -1)
         sem.release()
 
     def __enter__(self) -> "_PoolLease":

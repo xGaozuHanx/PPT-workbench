@@ -114,7 +114,25 @@ export function AccountsTableToolbar({
   onPageSizeChange,
 }: ToolbarProps) {
   const [showColMenu, setShowColMenu] = useState(false);
+  const [pageJump, setPageJump] = useState(String(page));
   const colMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setPageJump(String(page));
+  }, [page]);
+
+  const commitPageJump = () => {
+    const parsed = Number.parseInt(pageJump.trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      setPageJump(String(page));
+      return;
+    }
+    const clamped = Math.max(1, Math.min(totalPages, parsed));
+    setPageJump(String(clamped));
+    if (clamped !== page) {
+      onPageChange(clamped);
+    }
+  };
 
   useEffect(() => {
     if (!showColMenu) return;
@@ -123,8 +141,19 @@ export function AccountsTableToolbar({
         setShowColMenu(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowColMenu(false);
+      }
+    };
     document.addEventListener("mousedown", onDocDown);
-    return () => document.removeEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [showColMenu]);
 
   return (
@@ -220,6 +249,27 @@ export function AccountsTableToolbar({
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
+        {totalPages > 1 && (
+          <div className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={pageJump}
+              onChange={(e) => setPageJump(e.target.value.replace(/\D+/g, ""))}
+              onBlur={commitPageJump}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitPageJump();
+                }
+              }}
+              aria-label="跳转页码"
+              title="输入页码后按回车直跳"
+              className="w-11 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-center font-mono text-xs text-slate-700 outline-none focus:border-indigo-500"
+            />
+            <span className="font-mono">/ {totalPages}</span>
+          </div>
+        )}
         <button
           type="button"
           disabled={page >= totalPages}

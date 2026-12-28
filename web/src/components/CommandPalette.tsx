@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  HeartPulse,
   Loader2,
   Moon,
   Search,
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import type { NavTab } from "./SpatialSidebar";
 import type { ThemePreference } from "../hooks/useTheme";
 import { maskEmail, togglePrivacyMask, usePrivacyMask } from "../store/privacyStore";
 import type { AccountSummary } from "../types";
@@ -26,7 +28,7 @@ export interface CommandPaletteProps {
   open: boolean;
   theme: ThemePreference;
   onClose: () => void;
-  onNavigateTab: (tab: "accounts" | "pipeline" | "tasks" | "settings") => void;
+  onNavigateTab: (tab: NavTab) => void;
   onInspectAccount: (email: string) => void;
   onSetTheme: (theme: ThemePreference) => void;
   onOpenImport: () => void;
@@ -60,6 +62,7 @@ export function CommandPalette({
   const [matchedAccounts, setMatchedAccounts] = useState<AccountSummary[]>([]);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const hideEmail = usePrivacyMask();
 
   useEffect(() => {
@@ -111,6 +114,15 @@ export function CommandPalette({
         icon: Users,
         keywords: "accounts 账号 工作台 列表",
         run: () => onNavigateTab("accounts"),
+      },
+      {
+        id: "nav_monitor",
+        section: "页面导航",
+        title: "业务监控",
+        subtitle: "额度水位、测活监控看板与定时巡检配置",
+        icon: HeartPulse,
+        keywords: "monitor 监控 额度 测活 巡检 quota liveness",
+        run: () => onNavigateTab("monitor"),
       },
       {
         id: "nav_pipeline",
@@ -254,6 +266,14 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    const container = listRef.current;
+    if (!container) return;
+    const el = container.querySelector<HTMLElement>(`[data-palette-idx="${activeIndex}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
         e.preventDefault();
@@ -330,7 +350,7 @@ export function CommandPalette({
         </div>
 
         {/* Results */}
-        <div className="max-h-[55vh] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[55vh] overflow-y-auto p-2">
           {items.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-400">
               {searching ? "正在检索本地账号…" : "没有匹配的命令或账号"}
@@ -348,6 +368,7 @@ export function CommandPalette({
                     return (
                       <button
                         key={item.id}
+                        data-palette-idx={flatIndex}
                         type="button"
                         onMouseEnter={() => setActiveIndex(flatIndex)}
                         onClick={() => {

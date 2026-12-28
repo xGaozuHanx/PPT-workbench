@@ -21,6 +21,8 @@ import {
 interface Props {
   onMigrated: () => void;
   onSettingsSaved?: (values: Record<string, unknown>) => void;
+  onDirtyChange?: (dirtyCount: number) => void;
+  onRegisterSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
   onToast: (msg: string, tone?: "ok" | "err") => void;
 }
 
@@ -42,7 +44,13 @@ function readInitialSection(): SettingsSection {
   return "network";
 }
 
-export function SettingsPage({ onMigrated, onSettingsSaved, onToast }: Props) {
+export function SettingsPage({
+  onMigrated,
+  onSettingsSaved,
+  onDirtyChange,
+  onRegisterSaveHandler,
+  onToast,
+}: Props) {
   const [section, setSection] = useState<SettingsSection>(readInitialSection);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [loaded, setLoaded] = useState(false);
@@ -65,6 +73,19 @@ export function SettingsPage({ onMigrated, onSettingsSaved, onToast }: Props) {
 
   const isDirty = dirtyKeys.length > 0;
   const saveDisabled = !loaded || saving || !isDirty;
+  const saveFnRef = useRef<() => Promise<boolean>>(async () => true);
+
+  useEffect(() => {
+    onDirtyChange?.(dirtyKeys.length);
+  }, [dirtyKeys.length, onDirtyChange]);
+
+  useEffect(() => {
+    onRegisterSaveHandler?.(() => saveFnRef.current());
+    return () => {
+      onRegisterSaveHandler?.(null);
+      onDirtyChange?.(0);
+    };
+  }, [onRegisterSaveHandler, onDirtyChange]);
 
   useEffect(() => {
     try {
@@ -216,11 +237,11 @@ export function SettingsPage({ onMigrated, onSettingsSaved, onToast }: Props) {
     onToast("已撤销未保存的配置更改");
   };
 
-  const saveSettings = async () => {
-    if (!loaded || saving) return;
+  const saveSettings = async (): Promise<boolean> => {
+    if (!loaded || saving) return false;
     if (dirtyKeys.length === 0) {
       onToast("当前没有未保存的更改");
-      return;
+      return true;
     }
     const payload: Record<string, unknown> = {};
     for (const key of dirtyKeys) {
@@ -238,7 +259,7 @@ export function SettingsPage({ onMigrated, onSettingsSaved, onToast }: Props) {
     }
     if (Object.keys(payload).length === 0) {
       setDirtyKeys([]);
-      return;
+      return true;
     }
 
     setSaving(true);
@@ -257,12 +278,15 @@ export function SettingsPage({ onMigrated, onSettingsSaved, onToast }: Props) {
       onSettingsSaved?.(nextValues);
       loadRtKeeperStatus();
       onToast(`已差量保存 ${Object.keys(payload).length} 项设置到 SQLite`);
+      return true;
     } catch (e) {
       onToast(String(e), "err");
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  saveFnRef.current = saveSettings;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

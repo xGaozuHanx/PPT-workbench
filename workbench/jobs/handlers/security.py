@@ -309,7 +309,12 @@ def handle_rebind(ctx: ExecutionContext) -> dict[str, Any]:
                 ctx.engine._pending_codes.pop(ctx.task_id, None)
 
     def _stage_cb(code_name: str, stage_msg: str) -> None:
-        ctx.tasks.update_task_item(ctx.task_id, ctx.email, stage=str(stage_msg or code_name)[:40])
+        stage_label = str(stage_msg or code_name)[:40]
+        ctx.tasks.update_task_item(ctx.task_id, ctx.email, stage=stage_label)
+        ctx.bus.publish(
+            "task_item",
+            {"task_id": ctx.task_id, "email": ctx.email, "status": "running", "stage": stage_label},
+        )
         ctx.log(f"[换绑阶段] {stage_msg or code_name}")
 
     def _do_rebind() -> dict[str, Any]:

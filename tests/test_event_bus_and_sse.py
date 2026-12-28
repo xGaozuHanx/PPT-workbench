@@ -220,6 +220,37 @@ class SseRouteTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_sse_stream_replays_missed_events_after_last_event_id(self):
+        bus = EventBus()
+        e1 = bus.publish("log", {"message": "first"})
+        e2 = bus.publish("task_item", {"task_id": "t-1", "email": "a@b.test", "stage": "步骤2"})
+        e3 = bus.publish("task_updated", {"task_id": "t-1", "status": "running"})
+
+        async def scenario():
+            class _ReplayRequest:
+                def __init__(self):
+                    self.app = SimpleNamespace(state=SimpleNamespace(runtime=SimpleNamespace(bus=bus)))
+                    self.headers = {"last-event-id": str(e1["seq"])}
+                    self.query_params = {}
+
+                async def is_disconnected(self) -> bool:
+                    return False
+
+            resp = await event_stream(_ReplayRequest())  # type: ignore[arg-type]
+            agen = resp.body_iterator
+            hello = await agen.__anext__()
+            self.assertIn("event: hello", hello)
+            replayed_1 = await agen.__anext__()
+            replayed_2 = await agen.__anext__()
+            self.assertIn(f"id: {e2['seq']}\n", replayed_1)
+            self.assertIn("event: task_item\n", replayed_1)
+            self.assertIn(f"id: {e3['seq']}\n", replayed_2)
+            self.assertIn("event: task_updated\n", replayed_2)
+            await agen.aclose()
+            self.assertEqual(bus.subscriber_count(), 0)
+
+        asyncio.run(scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

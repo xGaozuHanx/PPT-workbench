@@ -108,6 +108,8 @@ class TaskEngine:
         self._mailbox_limit = max(1, int(mailbox_limit))
 
         self._guard = threading.Lock()
+        self._protocol_in_use = 0
+        self._browser_in_use = 0
         self._account_locks: dict[str, threading.Lock] = {}
         self._mailbox_sems: dict[str, threading.Semaphore] = {}
         self._stop_events: dict[str, threading.Event] = {}
@@ -124,6 +126,24 @@ class TaskEngine:
         except (TypeError, ValueError):
             return int(default)
         return value if value > 0 else int(default)
+
+    def _adjust_pool_in_use(self, pool: str, delta: int) -> None:
+        with self._guard:
+            if pool == "browser":
+                self._browser_in_use = max(0, self._browser_in_use + int(delta))
+            else:
+                self._protocol_in_use = max(0, self._protocol_in_use + int(delta))
+
+    def get_runtime_metrics(self) -> dict[str, Any]:
+        with self._guard:
+            return {
+                "protocol_in_use": self._protocol_in_use,
+                "protocol_limit": self.protocol_limit,
+                "browser_in_use": self._browser_in_use,
+                "browser_limit": self.browser_limit,
+                "active_tasks": len(self._stop_events),
+                "pending_codes": len(self._pending_codes),
+            }
 
     def register_handler(self, kind: str, fn: Callable[..., dict[str, Any]]) -> None:
         """Allow tests or extensions to override a task kind handler."""
@@ -494,7 +514,10 @@ class TaskEngine:
                             return
                         item_started = True
                         self.tasks.update_task_item(task_id, email, status="running", stage="执行中")
-                        self.bus.publish("task_item", {"task_id": task_id, "email": email, "status": "running"})
+                        self.bus.publish(
+                            "task_item",
+                            {"task_id": task_id, "email": email, "status": "running", "stage": "执行中"},
+                        )
                         try:
                             out = self._execute_item(
                                 task_id, kind, email, cfg, stop_event, pool_lease=None if is_pipeline else pool_lease

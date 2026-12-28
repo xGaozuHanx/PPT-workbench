@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   Command,
+  HeartPulse,
   KeyRound,
   Layers,
   Loader2,
@@ -12,6 +14,7 @@ import {
   Sun,
   Users,
   Workflow,
+  X,
 } from "lucide-react";
 import { api } from "./api/client";
 import { AmbientBackdrop } from "./components/AmbientBackdrop";
@@ -19,13 +22,15 @@ import { SpatialSidebar, type NavTab } from "./components/SpatialSidebar";
 import { ToastStack } from "./components/ToastStack";
 import type { FilterPresetValues } from "./hooks/useAccountsTable";
 import { useTheme } from "./hooks/useTheme";
-import { useToastStack } from "./hooks/useToastStack";
-import { pushEventLog, setEventLogs } from "./store/eventStore";
+import { useToastStack, type PushToastOptions, type ToastTone } from "./hooks/useToastStack";
+import { pushEventLog, pushTaskItemEvent, setEventLogs, type TaskItemEvent } from "./store/eventStore";
 import { maskEmail, usePrivacyMask } from "./store/privacyStore";
 import type { AccountStats, LogEvent, PendingCodePrompt, TaskRecord } from "./types";
 import { playSuccessChime } from "./utils/sound";
+import { getTaskKindLabel } from "./utils/taskLabels";
 
 const LazyAccountsPage = lazy(() => import("./pages/AccountsPage").then((m) => ({ default: m.AccountsPage })));
+const LazyMonitorPage = lazy(() => import("./pages/MonitorPage").then((m) => ({ default: m.MonitorPage })));
 const LazyPipelinePage = lazy(() => import("./pages/PipelinePage").then((m) => ({ default: m.PipelinePage })));
 const LazyTasksLogsPage = lazy(() => import("./pages/TasksLogsPage").then((m) => ({ default: m.TasksLogsPage })));
 const LazySettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
@@ -42,30 +47,10 @@ const LazyImportExportModal = lazy(() =>
 const ACTIVE_TAB_KEY = "workbench_active_tab_v1";
 const FX_STORAGE_KEY = "workbench_fx_enabled_v1";
 
-const TASK_KIND_LABELS: Record<string, string> = {
-  protocol_login: "协议登录",
-  protocol_mfa: "开通 2FA",
-  rotate_mfa: "修改 2FA",
-  phone_verify: "手机接码",
-  logout_devices: "踢出设备",
-  promo_check: "优惠检测",
-  liveness: "账号测活",
-  iq_check: "智商检测",
-  quota_check: "剩余额度",
-  rebind: "邮箱换绑",
-  device_auth: "设备码授权",
-  set_group: "修改分组",
-  pipeline: "组合流水线",
-  register: "新号注册",
-  password_update: "改密码",
-  rt_auth: "RT 授权",
-  rt_refresh: "RT 刷 AT",
-};
-
 function readInitialTab(): NavTab {
   try {
     const saved = window.localStorage.getItem(ACTIVE_TAB_KEY);
-    if (saved === "accounts" || saved === "pipeline" || saved === "tasks" || saved === "settings") {
+    if (saved === "accounts" || saved === "monitor" || saved === "pipeline" || saved === "tasks" || saved === "settings") {
       return saved;
     }
   } catch {}
@@ -96,14 +81,25 @@ export function App() {
   const [tab, setTab] = useState<NavTab>(readInitialTab);
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const [fxEnabled, setFxEnabled] = useState<boolean>(readInitialFx);
-  const { toasts, pushToast, dismiss } = useToastStack();
+  const { toasts, pushToast, dismiss, pause: pauseToast, resume: resumeToast } = useToastStack();
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
   const [visibleEmails, setVisibleEmails] = useState<string[]>([]);
   const [sidebarStats, setSidebarStats] = useState<AccountStats | undefined>(undefined);
+  const [activeAccountFilters, setActiveAccountFilters] = useState<FilterPresetValues | null>(null);
+  const [batchDockVisible, setBatchDockVisible] = useState(false);
   const [externalFilterReq, setExternalFilterReq] = useState<{ seq: number; preset: FilterPresetValues } | null>(null);
   const filterSeqRef = useRef(1);
+  const [focusTaskReq, setFocusTaskReq] = useState<{ seq: number; taskId: string } | null>(null);
+  const focusTaskSeqRef = useRef(1);
+
+  const [settingsDirtyCount, setSettingsDirtyCount] = useState(0);
+  const settingsDirtyRef = useRef(0);
+  settingsDirtyRef.current = settingsDirtyCount;
+  const settingsSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null);
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<(() => void) | null>(null);
+  const [savingBeforeLeave, setSavingBeforeLeave] = useState(false);
 
   const [inspectEmail, setInspectEmail] = useState<string | null>(null);
   const [modalMode, setModalMode] = useState<"import" | "export" | null>(null);
@@ -138,11 +134,75 @@ export function App() {
   }, [fxEnabled]);
 
   const showToast = useCallback(
-    (msg: string, tone: "ok" | "err" = "ok") => {
-      pushToast(msg, tone);
+    (msg: string, tone: ToastTone = "ok", options?: PushToastOptions) => {
+      pushToast(msg, tone, options);
     },
     [pushToast],
   );
+
+  const guardSettingsLeave = useCallback((action: () => void) => {
+    if (tabRef.current === "settings" && settingsDirtyRef.current > 0) {
+      setPendingLeaveAction(() => action);
+      return;
+    }
+    action();
+  }, []);
+
+  const navigateTab = useCallback(
+    (nextTab: NavTab) => {
+      if (nextTab === tabRef.current) return;
+      guardSettingsLeave(() => setTab(nextTab));
+    },
+    [guardSettingsLeave],
+  );
+
+  const openTaskDetail = useCallback(
+    (taskId: string, kind?: string) => {
+      const cleanId = String(taskId || "").trim();
+      if (!cleanId) return;
+      guardSettingsLeave(() => {
+        if (kind === "pipeline") {
+          setTab("pipeline");
+        } else {
+          setTab("tasks");
+        }
+        setFocusTaskReq({ seq: focusTaskSeqRef.current++, taskId: cleanId });
+      });
+    },
+    [guardSettingsLeave],
+  );
+
+  const handleRegisterSettingsSave = useCallback((handler: (() => Promise<boolean>) | null) => {
+    settingsSaveHandlerRef.current = handler;
+  }, []);
+
+  const handleDiscardAndLeave = () => {
+    const fn = pendingLeaveAction;
+    setPendingLeaveAction(null);
+    setSettingsDirtyCount(0);
+    fn?.();
+  };
+
+  const handleSaveAndLeave = async () => {
+    if (savingBeforeLeave) return;
+    const fn = pendingLeaveAction;
+    const saveFn = settingsSaveHandlerRef.current;
+    if (!saveFn) {
+      setPendingLeaveAction(null);
+      fn?.();
+      return;
+    }
+    setSavingBeforeLeave(true);
+    try {
+      const ok = await saveFn();
+      if (ok) {
+        setPendingLeaveAction(null);
+        fn?.();
+      }
+    } finally {
+      setSavingBeforeLeave(false);
+    }
+  };
 
   // Global Ctrl+K / Cmd+K palette trigger + Esc handler
   useEffect(() => {
@@ -153,7 +213,9 @@ export function App() {
         return;
       }
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (paletteOpen) {
+      if (pendingLeaveAction !== null) {
+        setPendingLeaveAction(null);
+      } else if (paletteOpen) {
         setPaletteOpen(false);
       } else if (modalMode !== null) {
         setModalMode(null);
@@ -163,7 +225,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen, modalMode, inspectEmail]);
+  }, [pendingLeaveAction, paletteOpen, modalMode, inspectEmail]);
 
   const loadTasks = useCallback(() => {
     api
@@ -353,8 +415,34 @@ export function App() {
       return null;
     };
     es.addEventListener("task_created", () => loadTasks());
+    es.addEventListener("task_item", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as { data?: TaskItemEvent };
+        if (parsed?.data?.task_id && parsed.data.email) {
+          pushTaskItemEvent(parsed.data);
+        }
+      } catch {}
+    });
+    es.addEventListener("task_cancelling", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as { data?: { task_id?: string } };
+        if (parsed?.data?.task_id) {
+          loadTasks();
+        }
+      } catch {}
+    });
     es.addEventListener("task_updated", (ev) => {
-      onTaskChange(ev);
+      const rec = onTaskChange(ev);
+      if (rec?.task_id && rec.changed_item?.email) {
+        pushTaskItemEvent({
+          task_id: rec.task_id,
+          email: rec.changed_item.email,
+          status: rec.changed_item.status,
+          stage: rec.changed_item.stage,
+          message: rec.changed_item.message,
+          elapsed_ms: rec.changed_item.elapsed_ms,
+        });
+      }
     });
     es.addEventListener("task_finished", (ev) => {
       const rec = onTaskChange(ev);
@@ -388,7 +476,12 @@ export function App() {
       }
       try {
         const rec = await api.submitTask(kind, emails, config);
-        showToast(`已提交任务 ${rec.task_id}（${emails.length} 个账号）`);
+        showToast(`已提交任务 ${rec.task_id}（${emails.length} 个账号）`, "ok", {
+          action: {
+            label: "查看进度",
+            onClick: () => openTaskDetail(rec.task_id, rec.kind || kind),
+          },
+        });
         loadTasks();
         return rec;
       } catch (e) {
@@ -396,7 +489,7 @@ export function App() {
         return null;
       }
     },
-    [loadTasks, showToast],
+    [loadTasks, openTaskDetail, showToast],
   );
 
   const cancelTask = useCallback(
@@ -415,13 +508,18 @@ export function App() {
     async (taskId: string) => {
       try {
         const rec = await api.retryFailedTask(taskId);
-        showToast(`已发起重试任务 ${rec.task_id}（共 ${rec.total} 个失败/取消项）`);
+        showToast(`已发起重试任务 ${rec.task_id}（共 ${rec.total} 个失败/取消项）`, "ok", {
+          action: {
+            label: "查看进度",
+            onClick: () => openTaskDetail(rec.task_id, rec.kind),
+          },
+        });
         loadTasks();
       } catch (e) {
         showToast(String(e), "err");
       }
     },
-    [loadTasks, showToast],
+    [loadTasks, openTaskDetail, showToast],
   );
 
   const submitRebindCode = async (taskId: string) => {
@@ -446,16 +544,21 @@ export function App() {
 
   const handleOpenImport = useCallback(() => setModalMode("import"), []);
   const handleOpenExport = useCallback(() => setModalMode("export"), []);
-  const handleGoPipeline = useCallback(() => setTab("pipeline"), []);
-  const handleGoAccounts = useCallback(() => setTab("accounts"), []);
+  const handleGoPipeline = useCallback(() => navigateTab("pipeline"), [navigateTab]);
+  const handleGoAccounts = useCallback(() => navigateTab("accounts"), [navigateTab]);
   const handleBumpRefresh = useCallback(() => setRefreshSignal((n) => n + 1), []);
   const handleSettingsSaved = useCallback((vals: Record<string, unknown>) => {
     soundEnabledRef.current = vals.success_sound_enabled !== false;
   }, []);
-  const handleQuickSmartFilter = useCallback((_label: string, preset: FilterPresetValues) => {
-    setTab("accounts");
-    setExternalFilterReq({ seq: filterSeqRef.current++, preset });
-  }, []);
+  const handleQuickSmartFilter = useCallback(
+    (_label: string, preset: FilterPresetValues) => {
+      guardSettingsLeave(() => {
+        setTab("accounts");
+        setExternalFilterReq({ seq: filterSeqRef.current++, preset });
+      });
+    },
+    [guardSettingsLeave],
+  );
 
   const activeRunningTasks = tasks.filter((t) => t.status === "running" || t.status === "queued");
   const runningCount = activeRunningTasks.length;
@@ -500,6 +603,7 @@ export function App() {
           <nav className="mt-2 flex flex-wrap gap-1">
             {[
               { id: "accounts", label: "账号", icon: Users },
+              { id: "monitor", label: "监控", icon: HeartPulse },
               { id: "pipeline", label: "流水线", icon: Workflow },
               { id: "tasks", label: "日志", icon: Activity, badge: runningCount },
               { id: "settings", label: "设置", icon: Settings },
@@ -509,7 +613,7 @@ export function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setTab(item.id as NavTab)}
+                  onClick={() => navigateTab(item.id as NavTab)}
                   className={`flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-medium ${
                     active ? "bg-indigo-600 text-white" : "bg-slate-100/80 text-slate-600"
                   }`}
@@ -528,7 +632,8 @@ export function App() {
       <div className="relative z-10 mx-auto flex max-w-[1780px] items-start gap-3.5 px-3 py-3">
         <SpatialSidebar
           activeTab={tab}
-          onSelectTab={setTab}
+          activeFilters={activeAccountFilters}
+          onSelectTab={navigateTab}
           runningCount={runningCount}
           sseConnected={sseConnected}
           stats={sidebarStats}
@@ -554,7 +659,7 @@ export function App() {
                       className="flex items-center gap-2 rounded-xl border border-indigo-200/80 bg-white px-2.5 py-1 shadow-2xs"
                     >
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 shrink-0" />
-                      <span className="font-semibold text-slate-800">{TASK_KIND_LABELS[t.kind] || t.kind}</span>
+                      <span className="font-semibold text-slate-800">{getTaskKindLabel(t.kind, "short")}</span>
                       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
                         <div
                           className="progress-shimmer h-full rounded-full transition-all"
@@ -567,7 +672,7 @@ export function App() {
                       <span className="text-[11px] text-emerald-700">✓{t.succeeded}</span>
                       {t.failed > 0 && <span className="text-[11px] text-rose-600">✗{t.failed}</span>}
                       <button
-                        onClick={() => setTab(t.kind === "pipeline" ? "pipeline" : "tasks")}
+                        onClick={() => openTaskDetail(t.task_id, t.kind)}
                         className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
                       >
                         查看
@@ -584,7 +689,7 @@ export function App() {
                 })}
                 {activeRunningTasks.length > 3 && (
                   <button
-                    onClick={() => setTab("tasks")}
+                    onClick={() => navigateTab("tasks")}
                     className="text-[11px] font-medium text-indigo-700 hover:underline"
                   >
                     + 还有 {activeRunningTasks.length - 3} 个运行中任务…
@@ -653,6 +758,8 @@ export function App() {
                   onChangeSelected={setSelectedEmails}
                   onVisibleEmailsChange={setVisibleEmails}
                   onStatsChange={setSidebarStats}
+                  onActiveFiltersChange={setActiveAccountFilters}
+                  onDockVisibleChange={setBatchDockVisible}
                   onInspectAccount={setInspectEmail}
                   onOpenImport={handleOpenImport}
                   onOpenExport={handleOpenExport}
@@ -661,11 +768,21 @@ export function App() {
                   onToast={showToast}
                 />
               )}
+              {tab === "monitor" && (
+                <LazyMonitorPage
+                  refreshSignal={refreshSignal}
+                  onInspectAccount={setInspectEmail}
+                  onOpenTask={openTaskDetail}
+                  onRunTask={runTask}
+                  onToast={showToast}
+                />
+              )}
               {tab === "pipeline" && (
                 <LazyPipelinePage
                   selectedEmails={selectedEmails}
                   onChangeSelected={setSelectedEmails}
                   tasks={tasks}
+                  focusTaskRequest={focusTaskReq}
                   onRunTask={runTask}
                   onCancelTask={cancelTask}
                   onRetryFailed={retryFailedTask}
@@ -676,6 +793,7 @@ export function App() {
               {tab === "tasks" && (
                 <LazyTasksLogsPage
                   tasks={tasks}
+                  focusTaskRequest={focusTaskReq}
                   onRefreshTasks={loadTasks}
                   onCancelTask={cancelTask}
                   onRetryFailed={retryFailedTask}
@@ -687,6 +805,8 @@ export function App() {
                 <LazySettingsPage
                   onMigrated={handleBumpRefresh}
                   onSettingsSaved={handleSettingsSaved}
+                  onDirtyChange={setSettingsDirtyCount}
+                  onRegisterSaveHandler={handleRegisterSettingsSave}
                   onToast={showToast}
                 />
               )}
@@ -700,6 +820,7 @@ export function App() {
           <LazyAccountDetailDrawer
             email={inspectEmail}
             emailList={visibleEmails}
+            refreshSignal={refreshSignal}
             onNavigateEmail={setInspectEmail}
             onClose={() => setInspectEmail(null)}
             onRunTask={runTask}
@@ -726,7 +847,7 @@ export function App() {
             open={paletteOpen}
             theme={themePref}
             onClose={() => setPaletteOpen(false)}
-            onNavigateTab={setTab}
+            onNavigateTab={navigateTab}
             onInspectAccount={(email) => setInspectEmail(email)}
             onSetTheme={setThemePref}
             onOpenImport={handleOpenImport}
@@ -735,7 +856,73 @@ export function App() {
         </Suspense>
       )}
 
-      <ToastStack toasts={toasts} onDismiss={dismiss} />
+      {/* Unsaved Settings Leave Guard Modal */}
+      {pendingLeaveAction !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => !savingBeforeLeave && setPendingLeaveAction(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="animate-modal-in w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                <span>系统设置尚有未保存更改</span>
+              </div>
+              <button
+                type="button"
+                disabled={savingBeforeLeave}
+                onClick={() => setPendingLeaveAction(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 text-xs leading-relaxed text-slate-600">
+              当前有 <b className="font-mono text-slate-900">{settingsDirtyCount}</b>{" "}
+              项配置修改尚未保存到 SQLite。直接离开当前页面将会丢失这些更改。
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs">
+              <button
+                type="button"
+                disabled={savingBeforeLeave}
+                onClick={() => setPendingLeaveAction(null)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+              >
+                留在此页
+              </button>
+              <button
+                type="button"
+                disabled={savingBeforeLeave}
+                onClick={handleDiscardAndLeave}
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+              >
+                丢弃并切换
+              </button>
+              <button
+                type="button"
+                disabled={savingBeforeLeave}
+                onClick={() => void handleSaveAndLeave()}
+                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {savingBeforeLeave ? "保存中…" : "保存并切换"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ToastStack
+        toasts={toasts}
+        liftBottom={tab === "accounts" && batchDockVisible}
+        onDismiss={dismiss}
+        onPause={pauseToast}
+        onResume={resumeToast}
+      />
     </div>
   );
 }
