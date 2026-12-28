@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   HeartPulse,
+  Languages,
   Layers,
   Moon,
   PanelLeftClose,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import type { FilterPresetValues } from "../hooks/useAccountsTable";
 import type { ThemePreference } from "../hooks/useTheme";
+import { toggleLocale, useLocale } from "../store/localeStore";
 import { togglePrivacyMask, usePrivacyMask } from "../store/privacyStore";
 import type { AccountStats } from "../types";
 
@@ -87,6 +89,7 @@ export function SpatialSidebar({
 }: Props) {
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
   const hideEmail = usePrivacyMask();
+  const locale = useLocale();
 
   useEffect(() => {
     try {
@@ -400,6 +403,20 @@ export function SpatialSidebar({
                 {hideEmail ? <EyeOff className="h-3 w-3 text-amber-600" /> : <Eye className="h-3 w-3" />}
                 {hideEmail ? "已隐邮" : "隐邮"}
               </button>
+              <button
+                type="button"
+                data-no-i18n
+                onClick={() => toggleLocale()}
+                title={locale === "en" ? "Switch to Simplified Chinese (简体中文)" : "切换为英文界面 (English)"}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 font-medium transition ${
+                  locale === "en"
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                    : "border-slate-200 bg-white/70 text-slate-500 hover:text-indigo-700"
+                }`}
+              >
+                <Languages className="h-3 w-3" />
+                {locale === "en" ? "EN" : "中"}
+              </button>
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                   sseConnected
@@ -429,6 +446,15 @@ export function SpatialSidebar({
               className={`rounded-xl border p-2 ${hideEmail ? "border-amber-300 bg-amber-50 text-amber-600" : "border-slate-200 text-slate-400"}`}
             >
               {hideEmail ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              data-no-i18n
+              onClick={() => toggleLocale()}
+              title={locale === "en" ? "Switch to Simplified Chinese" : "Switch to English"}
+              className={`rounded-xl border p-2 ${locale === "en" ? "border-indigo-300 bg-indigo-50 text-indigo-600" : "border-slate-200 text-slate-400 hover:text-indigo-600"}`}
+            >
+              <Languages className="h-4 w-4" />
             </button>
             <button
               type="button"

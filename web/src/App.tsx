@@ -5,6 +5,7 @@ import {
   Command,
   HeartPulse,
   KeyRound,
+  Languages,
   Layers,
   Loader2,
   Moon,
@@ -23,6 +24,8 @@ import { ToastStack } from "./components/ToastStack";
 import type { FilterPresetValues } from "./hooks/useAccountsTable";
 import { useTheme } from "./hooks/useTheme";
 import { useToastStack, type PushToastOptions, type ToastTone } from "./hooks/useToastStack";
+import { LocaleDomBridge } from "./i18n/LocaleDomBridge";
+import { toggleLocale, useLocale } from "./store/localeStore";
 import { pushEventLog, pushTaskItemEvent, setEventLogs, type TaskItemEvent } from "./store/eventStore";
 import { maskEmail, usePrivacyMask } from "./store/privacyStore";
 import type { AccountStats, LogEvent, PendingCodePrompt, TaskRecord } from "./types";
@@ -80,6 +83,7 @@ function PageSkeleton() {
 export function App() {
   const [tab, setTab] = useState<NavTab>(readInitialTab);
   const { preference: themePref, setPreference: setThemePref } = useTheme();
+  const locale = useLocale();
   const [fxEnabled, setFxEnabled] = useState<boolean>(readInitialFx);
   const { toasts, pushToast, dismiss, pause: pauseToast, resume: resumeToast } = useToastStack();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -565,6 +569,7 @@ export function App() {
 
   return (
     <div className="app-canvas text-slate-900 transition-colors duration-200">
+      <LocaleDomBridge />
       <AmbientBackdrop theme={themePref} fxEnabled={fxEnabled} />
 
       {/* Mobile / Narrow-Screen Compact Top Bar (< lg) */}
@@ -578,6 +583,20 @@ export function App() {
               <span className="text-xs font-extrabold text-slate-900">OpenAI Studio</span>
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-no-i18n
+                onClick={() => toggleLocale()}
+                title={locale === "en" ? "Switch to Simplified Chinese" : "Switch to English"}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                  locale === "en"
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                    : "border-slate-200 bg-white/80 text-slate-600"
+                }`}
+              >
+                <Languages className="h-3.5 w-3.5" />
+                {locale === "en" ? "EN" : "中"}
+              </button>
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}

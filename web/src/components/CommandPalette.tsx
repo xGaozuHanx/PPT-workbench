@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   HeartPulse,
+  Languages,
   Loader2,
   Moon,
   Search,
@@ -21,6 +22,7 @@ import {
 import { api } from "../api/client";
 import type { NavTab } from "./SpatialSidebar";
 import type { ThemePreference } from "../hooks/useTheme";
+import { toggleLocale, useLocale } from "../store/localeStore";
 import { maskEmail, togglePrivacyMask, usePrivacyMask } from "../store/privacyStore";
 import type { AccountSummary } from "../types";
 
@@ -64,6 +66,7 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const hideEmail = usePrivacyMask();
+  const locale = useLocale();
 
   useEffect(() => {
     if (!open) return;
@@ -152,6 +155,19 @@ export function CommandPalette({
         run: () => onNavigateTab("settings"),
       },
       {
+        id: "act_toggle_locale",
+        section: "快捷动作",
+        title: locale === "en" ? "切换界面语言：简体中文" : "切换界面语言：English",
+        subtitle: locale === "en" ? "Switch interface back to Simplified Chinese" : "Switch interface to English",
+        badge: locale === "en" ? "EN" : "中文",
+        badgeTone: "bg-indigo-50 text-indigo-700",
+        icon: Languages,
+        keywords: "lang language locale english chinese en zh 双语 语言 英文 中文",
+        run: () => {
+          toggleLocale();
+        },
+      },
+      {
         id: "act_privacy_mask",
         section: "快捷动作",
         title: hideEmail ? "关闭隐藏邮箱（显示完整邮箱）" : "开启隐藏邮箱（隐私打码模式）",
@@ -213,7 +229,7 @@ export function CommandPalette({
         run: () => onSetTheme("cyber"),
       },
     ],
-    [theme, hideEmail, onNavigateTab, onOpenImport, onOpenExport, onSetTheme],
+    [theme, hideEmail, locale, onNavigateTab, onOpenImport, onOpenExport, onSetTheme],
   );
 
   const items: PaletteItem[] = useMemo(() => {

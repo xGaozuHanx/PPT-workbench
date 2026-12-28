@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "../store/localeStore";
+
 export const TASK_KIND_SHORT_LABELS: Record<string, string> = {
   protocol_login: "协议登录",
   protocol_mfa: "开通 2FA",
@@ -38,7 +40,55 @@ export const TASK_KIND_FULL_LABELS: Record<string, string> = {
   rt_refresh: "RT 刷新 AT",
 };
 
-export function getTaskKindLabel(kind: string, variant: "short" | "full" = "short"): string {
+export const TASK_KIND_SHORT_LABELS_EN: Record<string, string> = {
+  protocol_login: "Login",
+  protocol_mfa: "Enable 2FA",
+  rotate_mfa: "Rotate 2FA",
+  phone_verify: "Phone SMS",
+  logout_devices: "Logout",
+  promo_check: "Promo",
+  liveness: "Liveness",
+  iq_check: "IQ Probe",
+  quota_check: "Quota",
+  rebind: "Rebind",
+  device_auth: "Device Auth",
+  set_group: "Set Group",
+  pipeline: "Pipeline",
+  register: "Register",
+  password_update: "Password",
+  rt_auth: "RT Auth",
+  rt_refresh: "RT -> AT",
+};
+
+export const TASK_KIND_FULL_LABELS_EN: Record<string, string> = {
+  protocol_login: "Pure-HTTP Protocol Login",
+  protocol_mfa: "Pure-HTTP Enable 2FA",
+  rotate_mfa: "Rotate / Rebind 2FA",
+  phone_verify: "Phone SMS Verification",
+  logout_devices: "Logout Device Sessions",
+  promo_check: "Promo / Plus Check",
+  liveness: "Account Liveness Check",
+  iq_check: "IQ / Degradation Probe",
+  quota_check: "Remaining Quota Check",
+  rebind: "Official Email Rebind",
+  device_auth: "Device Code Auth",
+  set_group: "Auto Set Group",
+  pipeline: "Task Pipeline",
+  register: "Browser Registration",
+  password_update: "Update GPT Password",
+  rt_auth: "Acquire Refresh Token",
+  rt_refresh: "Refresh AT via RT",
+};
+
+export function getTaskKindLabel(
+  kind: string,
+  variant: "short" | "full" = "short",
+  locale: Locale = getLocale(),
+): string {
+  if (locale === "en") {
+    const table = variant === "full" ? TASK_KIND_FULL_LABELS_EN : TASK_KIND_SHORT_LABELS_EN;
+    return table[kind] || TASK_KIND_SHORT_LABELS_EN[kind] || kind;
+  }
   const table = variant === "full" ? TASK_KIND_FULL_LABELS : TASK_KIND_SHORT_LABELS;
   return table[kind] || TASK_KIND_SHORT_LABELS[kind] || kind;
 }
