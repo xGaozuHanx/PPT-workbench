@@ -209,11 +209,13 @@ if defined SYS_PY_CMD exit /b 0
 
 where py >nul 2>nul
 if %ERRORLEVEL%==0 (
-    py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul
-    if !ERRORLEVEL!==0 (
-        set "SYS_PY_CMD=py -3"
-        exit /b 0
+    for %%V in (-3 -3.13 -3.12 -3.11) do (
+        if not defined SYS_PY_CMD (
+            py %%V -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul
+            if !ERRORLEVEL!==0 set "SYS_PY_CMD=py %%V"
+        )
     )
+    if defined SYS_PY_CMD exit /b 0
 )
 
 where python >nul 2>nul
