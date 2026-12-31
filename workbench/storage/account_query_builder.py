@@ -107,6 +107,8 @@ def build_account_filter_clause(
         where.append("COALESCE(s.promo_eligible, 0) = 1")
     elif pf_low == "not_eligible":
         where.append("COALESCE(s.promo_eligible, 0) = -1")
+    elif pf_low in ("exclude_eligible", "no_trial"):
+        where.append("COALESCE(s.promo_eligible, 0) != 1")
     elif pf_low == "unchecked":
         where.append(
             f"(COALESCE(s.promo_eligible, 0) = 0 "

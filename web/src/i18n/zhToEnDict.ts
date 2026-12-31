@@ -9,6 +9,17 @@ const CJK_RE = /[\u4e00-\u9fff]/;
 export const ZH_TO_EN_EXACT: Record<string, string> = {
   // Navigation & shell
   "账号工作台": "Accounts",
+  "Team 拉号": "Team Pull",
+  "拉号": "Pull",
+  "Team 入空间": "Team Join",
+  "Team 自动入空间": "Auto Join Team Workspace",
+  "仅无试用资格": "No Trial Only",
+  "排除有试用（含未测）": "Exclude Trial (incl. Unchecked)",
+  "不限试用资格": "Any Trial Status",
+  "仅有试用资格": "Trial Eligible Only",
+  "未测试用资格": "Trial Unchecked",
+  "有试用": "Trial",
+  "无试用": "No Trial",
   "业务监控": "Monitor",
   "流水线编排": "Pipelines",
   "任务与日志": "Tasks & Logs",

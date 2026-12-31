@@ -47,6 +47,8 @@ from workbench.protocol import (  # noqa: F401
     probe_codex_deep_iq_for_account,
     refresh_access_token_via_rt,
     run_protocol_rebind,
+    set_password_via_protocol,
+    activate_team_workspace_for_member,
     verify_phone_via_protocol,
 )
 from workbench.storage import AccountsRepo, SettingsRepo, TasksRepo, WorkbenchDB

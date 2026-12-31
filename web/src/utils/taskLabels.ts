@@ -18,6 +18,7 @@ export const TASK_KIND_SHORT_LABELS: Record<string, string> = {
   password_update: "改密码",
   rt_auth: "RT 授权",
   rt_refresh: "RT 刷 AT",
+  team_join: "Team 入空间",
 };
 
 export const TASK_KIND_FULL_LABELS: Record<string, string> = {
@@ -38,6 +39,7 @@ export const TASK_KIND_FULL_LABELS: Record<string, string> = {
   password_update: "GPT 改密码",
   rt_auth: "RT 授权",
   rt_refresh: "RT 刷新 AT",
+  team_join: "Team 自动入空间",
 };
 
 export const TASK_KIND_SHORT_LABELS_EN: Record<string, string> = {
@@ -58,6 +60,7 @@ export const TASK_KIND_SHORT_LABELS_EN: Record<string, string> = {
   password_update: "Password",
   rt_auth: "RT Auth",
   rt_refresh: "RT -> AT",
+  team_join: "Team Join",
 };
 
 export const TASK_KIND_FULL_LABELS_EN: Record<string, string> = {
@@ -78,6 +81,7 @@ export const TASK_KIND_FULL_LABELS_EN: Record<string, string> = {
   password_update: "Update GPT Password",
   rt_auth: "Acquire Refresh Token",
   rt_refresh: "Refresh AT via RT",
+  team_join: "Auto Join Team Workspace",
 };
 
 export function getTaskKindLabel(

@@ -31,6 +31,7 @@ from .routes_events import router as events_router
 from .routes_monitor import router as monitor_router
 from .routes_settings import router as settings_router
 from .routes_tasks import router as tasks_router
+from .routes_team_pull import router as team_pull_router
 
 
 _LOCAL_ORIGIN_REGEX = r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$"
@@ -116,6 +117,7 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(events_router)
     app.include_router(monitor_router)
+    app.include_router(team_pull_router)
 
     assets_dir = dist_dir / "assets"
     if assets_dir.is_dir():

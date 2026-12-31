@@ -1,5 +1,6 @@
 import type {
   AccountDetail,
+  AccountSummary,
   AccountsQueryResponse,
   BusinessMonitorConfig,
   BusinessMonitorDashboard,
@@ -17,6 +18,14 @@ import type {
   RevokeTeamInvitesResponse,
   RtKeeperStatus,
   TaskRecord,
+  TeamOwnerCardsResponse,
+  TeamOwnerPaymentCard,
+  TeamPullFullJobRecord,
+  TeamPullInviteAndJoinResponse,
+  TeamPullJoinPendingResponse,
+  TeamPullOpenBrowserResponse,
+  TeamSavedPaymentCard,
+  TeamSeatPreviewResponse,
   TeamSeatStats,
 } from "../types";
 
@@ -598,5 +607,288 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
       signal,
+    }),
+
+  teamPullOwners: () =>
+    req<{ items: AccountSummary[]; total: number }>("/api/team-pull/owners"),
+
+  teamPullSnapshot: (ownerEmail: string) =>
+    req<{
+      email: string;
+      workspace_id: string;
+      team_seat_stats: TeamSeatStats;
+    }>(`/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/snapshot`, {
+      method: "POST",
+    }),
+
+  teamPullCandidates: (
+    params: {
+      group?: string;
+      search?: string;
+      onlyFree?: boolean;
+      onlyTokenValid?: boolean;
+      minAgeDays?: number;
+      promoFilter?: string;
+      exclude?: string[];
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.group) qs.set("group", params.group);
+    if (params.search) qs.set("search", params.search);
+    if (params.onlyFree !== undefined) qs.set("only_free", String(params.onlyFree));
+    if (params.onlyTokenValid !== undefined) qs.set("only_token_valid", String(params.onlyTokenValid));
+    if (params.minAgeDays && params.minAgeDays > 0) qs.set("min_age_days", String(params.minAgeDays));
+    if (params.promoFilter) qs.set("promo_filter", params.promoFilter);
+    if (params.exclude && params.exclude.length > 0) qs.set("exclude", params.exclude.join(","));
+    if (params.limit) qs.set("limit", String(params.limit));
+    return req<{ items: AccountSummary[]; total: number }>(`/api/team-pull/candidates?${qs.toString()}`, { signal });
+  },
+
+  teamPullOpenBillingBrowser: (
+    ownerEmail: string,
+    opts: { sampleCount?: number; stickyMinutes?: number; fallbackLocal?: boolean } = {},
+  ) =>
+    req<TeamPullOpenBrowserResponse>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/open-billing-browser`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sample_count: opts.sampleCount ?? 8,
+          sticky_minutes: opts.stickyMinutes ?? 30,
+          fallback_local: Boolean(opts.fallbackLocal),
+        }),
+      },
+    ),
+
+  teamPullInviteAndJoin: (
+    ownerEmail: string,
+    payload: {
+      emails: string[];
+      role?: string;
+      resendEmails?: boolean;
+      autoJoin?: boolean;
+      autoPhoneVerify?: boolean;
+      autoEnableMfa?: boolean;
+      phoneCountry?: number | null;
+      concurrency?: number;
+    },
+  ) =>
+    req<TeamPullInviteAndJoinResponse>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/invite-and-join`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          emails: payload.emails,
+          role: payload.role || "standard-user",
+          resend_emails: payload.resendEmails !== false,
+          auto_join: payload.autoJoin !== false,
+          auto_phone_verify: Boolean(payload.autoPhoneVerify),
+          auto_enable_mfa: Boolean(payload.autoEnableMfa),
+          phone_country: payload.phoneCountry ?? 73,
+          concurrency: payload.concurrency ?? 3,
+        }),
+      },
+    ),
+
+  teamPullJoinPending: (
+    ownerEmail: string,
+    payload: {
+      emails?: string[];
+      autoPhoneVerify?: boolean;
+      autoEnableMfa?: boolean;
+      phoneCountry?: number | null;
+      concurrency?: number;
+    } = {},
+  ) =>
+    req<TeamPullJoinPendingResponse>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/join-pending`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          emails: payload.emails || [],
+          auto_phone_verify: Boolean(payload.autoPhoneVerify),
+          auto_enable_mfa: Boolean(payload.autoEnableMfa),
+          phone_country: payload.phoneCountry ?? 73,
+          concurrency: payload.concurrency ?? 3,
+        }),
+      },
+    ),
+
+  teamPullKickMember: (ownerEmail: string, userId: string, memberEmail = "") =>
+    req<{ ok: boolean; user_id: string; member_email: string; team_seat_stats?: TeamSeatStats }>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/kick`,
+      {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, member_email: memberEmail }),
+      },
+    ),
+
+  teamPullSavedCards: () =>
+    req<{ items: TeamSavedPaymentCard[]; total: number }>("/api/team-pull/saved-cards"),
+
+  teamPullOwnerCards: (ownerEmail: string, includePortal = true) =>
+    req<TeamOwnerCardsResponse>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/cards?include_portal=${includePortal ? "true" : "false"}`,
+    ),
+
+  teamPullBindOwnerCard: (
+    ownerEmail: string,
+    payload: {
+      cardLine?: string;
+      savedCardId?: string;
+      billingAddress?: {
+        name?: string;
+        country?: string;
+        line1?: string;
+        city?: string;
+        state?: string;
+        postal_code?: string;
+      };
+      setDefault?: boolean;
+      useCleanUsIp?: boolean;
+      sampleCount?: number;
+      stickyMinutes?: number;
+      fallbackLocal?: boolean;
+    },
+  ) =>
+    req<{
+      ok: boolean;
+      pm_id?: string;
+      brand?: string;
+      last4?: string;
+      previous_default_pm_id?: string;
+      requires_3ds?: boolean;
+      next_action_url?: string;
+      cards?: TeamOwnerPaymentCard[];
+      error?: string;
+    }>(`/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/cards/bind`, {
+      method: "POST",
+      body: JSON.stringify({
+        card_line: payload.cardLine || "",
+        saved_card_id: payload.savedCardId || "",
+        billing_address: payload.billingAddress || null,
+        set_default: payload.setDefault !== false,
+        use_clean_us_ip: payload.useCleanUsIp !== false,
+        sample_count: payload.sampleCount ?? 6,
+        sticky_minutes: payload.stickyMinutes ?? 30,
+        fallback_local: Boolean(payload.fallbackLocal),
+      }),
+    }),
+
+  teamPullRemoveOwnerCard: (ownerEmail: string, pmId: string, restoreDefaultPmId = "") =>
+    req<{
+      ok: boolean;
+      removed_pm_id?: string;
+      verified_absent?: boolean;
+      restored_default_pm_id?: string;
+      remaining_cards?: TeamOwnerPaymentCard[];
+      error?: string;
+    }>(`/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/cards/remove`, {
+      method: "POST",
+      body: JSON.stringify({
+        pm_id: pmId,
+        restore_default_pm_id: restoreDefaultPmId || "",
+      }),
+    }),
+
+  teamPullPreviewSeats: (ownerEmail: string, mode: string, seatDelta: number) =>
+    req<TeamSeatPreviewResponse>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/seats/preview`,
+      {
+        method: "POST",
+        body: JSON.stringify({ mode, seat_delta: seatDelta }),
+      },
+    ),
+
+  teamPullExpandSeats: (
+    ownerEmail: string,
+    payload: { mode: string; seatDelta: number; expectedCardLast4?: string; maxChargeUsd?: number | null },
+  ) =>
+    req<{
+      ok: boolean;
+      amount_due_major?: number;
+      currency?: string;
+      seats_entitled?: number;
+      team_seat_stats?: TeamSeatStats;
+      error?: string;
+    }>(`/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/seats/expand`, {
+      method: "POST",
+      body: JSON.stringify({
+        mode: payload.mode,
+        seat_delta: payload.seatDelta,
+        expected_card_last4: payload.expectedCardLast4 || "",
+        max_charge_usd: payload.maxChargeUsd ?? null,
+      }),
+    }),
+
+  teamPullStartFullJob: (
+    ownerEmail: string,
+    payload: {
+      cardLine?: string;
+      savedCardId?: string;
+      billingAddress?: {
+        name?: string;
+        country?: string;
+        line1?: string;
+        city?: string;
+        state?: string;
+        postal_code?: string;
+      };
+      useCleanUsIp?: boolean;
+      sampleCount?: number;
+      stickyMinutes?: number;
+      fallbackLocal?: boolean;
+      expandSeats?: boolean;
+      seatMode?: string;
+      seatDelta?: number;
+      maxChargeUsd?: number | null;
+      emails?: string[];
+      role?: string;
+      resendEmails?: boolean;
+      autoJoin?: boolean;
+      autoPhoneVerify?: boolean;
+      autoEnableMfa?: boolean;
+      phoneCountry?: number | null;
+      concurrency?: number;
+      autoRemoveCard?: boolean;
+    },
+  ) =>
+    req<{ ok: boolean; job: TeamPullFullJobRecord }>(
+      `/api/team-pull/owners/${encodeURIComponent(ownerEmail)}/full-pull`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          card_line: payload.cardLine || "",
+          saved_card_id: payload.savedCardId || "",
+          billing_address: payload.billingAddress || null,
+          use_clean_us_ip: payload.useCleanUsIp !== false,
+          sample_count: payload.sampleCount ?? 6,
+          sticky_minutes: payload.stickyMinutes ?? 30,
+          fallback_local: Boolean(payload.fallbackLocal),
+          expand_seats: payload.expandSeats !== false,
+          seat_mode: payload.seatMode || "add_premium",
+          seat_delta: payload.seatDelta ?? 0,
+          max_charge_usd: payload.maxChargeUsd ?? null,
+          emails: payload.emails || [],
+          role: payload.role || "standard-user",
+          resend_emails: payload.resendEmails !== false,
+          auto_join: payload.autoJoin !== false,
+          auto_phone_verify: Boolean(payload.autoPhoneVerify),
+          auto_enable_mfa: Boolean(payload.autoEnableMfa),
+          phone_country: payload.phoneCountry ?? 73,
+          concurrency: payload.concurrency ?? 3,
+          auto_remove_card: payload.autoRemoveCard !== false,
+        }),
+      },
+    ),
+
+  teamPullGetFullJob: (jobId: string) =>
+    req<{ ok: boolean; job: TeamPullFullJobRecord }>(`/api/team-pull/jobs/${encodeURIComponent(jobId)}`),
+
+  teamPullCancelFullJob: (jobId: string) =>
+    req<{ ok: boolean; job: TeamPullFullJobRecord }>(`/api/team-pull/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: "POST",
     }),
 };

@@ -4,10 +4,31 @@ export interface TeamPendingInviteDetail {
   created_time?: string;
 }
 
+export interface TeamWorkspaceMemberDetail {
+  id: string;
+  email: string;
+  name?: string;
+  role?: string;
+  created_time?: string;
+}
+
+export interface TeamSeatCapacityItem {
+  type?: string;
+  seat_type?: string;
+  paid?: number;
+  used?: number;
+  quantity?: number;
+  entitled?: number;
+  seats_in_use?: number;
+  seats_entitled?: number;
+}
+
 export interface TeamSeatStats {
   status?: string;
   workspace_id?: string;
   workspace_name?: string;
+  plan_type?: string;
+  seat_capacity?: TeamSeatCapacityItem[];
   seats_in_use: number;
   seats_entitled: number;
   total_invites_sent: number;
@@ -17,6 +38,7 @@ export interface TeamSeatStats {
   kicked_emails?: string[];
   pending_emails?: string[];
   pending_invites_detail?: TeamPendingInviteDetail[];
+  members_detail?: TeamWorkspaceMemberDetail[];
   active_until?: string;
   expires_at?: string;
   will_renew?: boolean | null;
@@ -213,6 +235,7 @@ export interface AccountSummary {
   }>;
   has_team_workspace?: boolean;
   team_role?: string;
+  team_seat_tier?: string;
   team_seat_stats?: TeamSeatStats | null;
   team_workspaces?: Array<{
     account_id?: string;
@@ -566,4 +589,172 @@ export interface BusinessMonitorDashboard {
   config: BusinessMonitorConfig;
   status: BusinessMonitorStatus;
   generated_at: string;
+}
+
+export interface TeamPullCleanProxyNode {
+  grade: string;
+  ip: string;
+  country: string;
+  region: string;
+  city: string;
+  isp?: string;
+  scamalytics_score?: number | null;
+  proxycheck_risk?: number | null;
+  risk_score?: number | null;
+  latency_ms?: number | null;
+  verdict?: string;
+  sticky_minutes?: number;
+}
+
+export interface TeamPullOpenBrowserResponse {
+  ok: boolean;
+  fallback_local: boolean;
+  warning?: string;
+  node?: TeamPullCleanProxyNode | null;
+  summary?: {
+    total: number;
+    grade_a: number;
+    grade_b: number;
+    dirty: number;
+    failed: number;
+  };
+  launch?: { ok: boolean; mode: string; email: string };
+}
+
+export interface TeamPullInviteAndJoinResponse {
+  ok: boolean;
+  owner_email: string;
+  workspace_id: string;
+  workspace_name: string;
+  invited: string[];
+  failed: Array<{ email: string; error: string }>;
+  local_joinable: string[];
+  external_only: string[];
+  task?: TaskRecord | null;
+  error?: string;
+}
+
+export interface TeamPullJoinPendingResponse {
+  ok: boolean;
+  workspace_id: string;
+  workspace_name: string;
+  local_joinable: string[];
+  external_only: string[];
+  task?: TaskRecord | null;
+  message: string;
+}
+
+export interface TeamSavedPaymentCard {
+  card_id: string;
+  label: string;
+  masked: string;
+  last4: string;
+  exp_month: string;
+  exp_year: string;
+  name: string;
+}
+
+export interface TeamOwnerPaymentCard {
+  id: string;
+  type: string;
+  brand: string;
+  last4: string;
+  exp_month: number;
+  exp_year: number;
+  funding?: string;
+  is_default: boolean;
+  is_subscription_default: boolean;
+  in_portal_wallet: boolean;
+  can_detach: boolean;
+  detach_disabled_reason?: string;
+  set_default_disabled_reason?: string;
+}
+
+export interface TeamOwnerSeatCapacityItem {
+  type?: string;
+  seat_type?: string;
+  paid?: number;
+  held?: number;
+  available?: number;
+}
+
+export interface TeamOwnerCardsResponse {
+  ok: boolean;
+  owner_email: string;
+  workspace_id: string;
+  workspace_name: string;
+  cards: TeamOwnerPaymentCard[];
+  default_payment_method_id: string;
+  subscription_payment_method_id: string;
+  portal_customer_id?: string;
+  portal_subscription_ids?: string[];
+  portal_warning?: string;
+  subscription?: {
+    id: string;
+    plan_type: string;
+    is_active: boolean;
+    is_delinquent: boolean;
+    will_renew?: boolean | null;
+    active_until: string;
+    billing_currency: string;
+    billing_period: string;
+    seats_in_use: number;
+    seats_entitled: number;
+    seat_capacity: TeamOwnerSeatCapacityItem[];
+  };
+  error?: string;
+}
+
+export interface TeamSeatPreviewResponse {
+  ok: boolean;
+  mode: string;
+  seat_delta: number;
+  before_seats?: Record<string, number>;
+  after_seats?: Record<string, number>;
+  amount_due_minor?: number;
+  tax_minor?: number;
+  amount_due_major?: number;
+  currency?: string;
+  default_payment_method?: {
+    card_brand?: string;
+    card_last4?: string;
+  };
+  change_effective_at?: string;
+  active_until?: string;
+  is_delinquent?: boolean;
+  error?: string;
+}
+
+export interface TeamPullFullJobRecord {
+  job_id: string;
+  owner_email: string;
+  status: "running" | "completed" | "failed" | "cancelled" | string;
+  stage: string;
+  cancel_requested?: boolean;
+  created_at: string;
+  updated_at: string;
+  finished_at?: string;
+  card_last4: string;
+  bound_pm_id: string;
+  previous_default_pm_id: string;
+  auto_remove_card: boolean;
+  card_removed: boolean;
+  card_removal_verified: boolean;
+  card_removal_error?: string;
+  remaining_cards?: TeamOwnerPaymentCard[];
+  node?: TeamPullCleanProxyNode | null;
+  expand_result?: Record<string, unknown> | null;
+  invited: string[];
+  failed_invites: Array<{ email: string; error: string }>;
+  join_task_id?: string;
+  join_summary?: {
+    task_id: string;
+    status: string;
+    total: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+  } | null;
+  error?: string;
+  logs: string[];
 }

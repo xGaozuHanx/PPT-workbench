@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from workbench.config import (
     DB_BACKUP_AUTO_INTERVAL_HOURS,
@@ -45,7 +45,7 @@ class MaintenanceContext:
     root_dir: Path = ROOT_DIR
 
 
-MaintenanceHook = Callable[[MaintenanceContext], dict[str, Any] | None]
+MaintenanceHook = Callable[[MaintenanceContext], Optional[dict[str, Any]]]
 
 _DEFAULT_HOOK_STATS: dict[str, int] = {
     "orphan_fingerprints_deleted": 0,

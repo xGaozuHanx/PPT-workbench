@@ -39,12 +39,14 @@ from .security import (
     handle_rebind,
     handle_rotate_mfa,
 )
+from .team_pull import TEAM_PULL_HANDLERS, handle_team_join
 
 HANDLER_REGISTRY: dict[str, TaskHandler] = {
     **AUTH_HANDLERS,
     **SECURITY_HANDLERS,
     **CHECK_HANDLERS,
     **PIPELINE_HANDLERS,
+    **TEAM_PULL_HANDLERS,
 }
 
 __all__ = [
@@ -54,6 +56,7 @@ __all__ = [
     "MAILBOX_GUARDED_KINDS",
     "PIPELINE_HANDLERS",
     "SECURITY_HANDLERS",
+    "TEAM_PULL_HANDLERS",
     "ExecutionContext",
     "TaskHandler",
     "_PoolLease",
@@ -78,6 +81,7 @@ __all__ = [
     "handle_rt_auth",
     "handle_rt_refresh",
     "handle_set_group",
+    "handle_team_join",
     "launch_cookie_browser_session",
     "make_rt_rotated_callback",
     "persist_rotated_rt",

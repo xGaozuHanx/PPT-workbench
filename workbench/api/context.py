@@ -180,6 +180,12 @@ class WorkbenchRuntime:
         self.business_monitor.start()
 
     def close(self) -> None:
+        try:
+            from workbench.services.team_pull_billing_service import get_full_job_manager
+
+            get_full_job_manager().stop_all()
+        except Exception:
+            pass
         self.business_monitor.stop(timeout=2.0)
         self.rt_keeper.stop(timeout=2.0)
         shutdown_engine = getattr(self.engine, "shutdown", None)

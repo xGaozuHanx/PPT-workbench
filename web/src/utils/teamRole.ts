@@ -1,8 +1,61 @@
 import { maskEmail } from "../store/privacyStore";
-import type { TeamSeatStats } from "../types";
+import type { TeamSeatCapacityItem, TeamSeatStats } from "../types";
 import { formatPlanExpiry } from "./expiry";
 
 export type NormalizedTeamRole = "primary_owner" | "co_owner" | "owner" | "admin" | "member" | "";
+export type NormalizedTeamSeatTier = "premium" | "standard" | "";
+
+export interface TeamSeatTierBadgeInfo {
+  tier: Exclude<NormalizedTeamSeatTier, "">;
+  shortLabel: string;
+  fullLabel: string;
+  badgeClass: string;
+  tooltip: string;
+}
+
+const TEAM_PREMIUM_PLAN_MARKERS = [
+  "prolite",
+  "pro_lite",
+  "pro-lite",
+  "business_pro",
+  "team_pro",
+  "business_premium",
+  "team_premium",
+];
+const TEAM_STANDARD_PLAN_MARKERS = ["team", "business", "enterprise", "edu"];
+
+export function classifyTeamSeatTierFromPlan(planType?: string | null): NormalizedTeamSeatTier {
+  const plan = String(planType || "").trim().toLowerCase();
+  if (!plan) return "";
+  if (TEAM_PREMIUM_PLAN_MARKERS.some((m) => plan.includes(m))) return "premium";
+  if (TEAM_STANDARD_PLAN_MARKERS.some((m) => plan.includes(m))) return "standard";
+  return "";
+}
+
+export function formatSeatCapacityBreakdown(seatCapacity?: TeamSeatCapacityItem[] | null): string {
+  if (!Array.isArray(seatCapacity) || seatCapacity.length === 0) return "";
+  const parts: string[] = [];
+  for (const item of seatCapacity) {
+    if (!item || typeof item !== "object") continue;
+    const rawType = String(item.type || item.seat_type || "").trim().toLowerCase();
+    const label =
+      rawType.includes("prolite") || rawType.includes("premium")
+        ? "高级"
+        : rawType === "default" || rawType === "standard" || rawType.includes("team")
+          ? "普通"
+          : rawType || "席位";
+    const used = item.used ?? item.seats_in_use;
+    const paid = item.paid ?? item.entitled ?? item.seats_entitled ?? item.quantity;
+    if (typeof used === "number" && typeof paid === "number") {
+      parts.push(`${label} ${used}/${paid}`);
+    } else if (typeof paid === "number") {
+      parts.push(`${label} ${paid}`);
+    } else if (typeof used === "number") {
+      parts.push(`${label} ${used}`);
+    }
+  }
+  return parts.join(" · ");
+}
 
 export interface TeamSeatSummaryDisplay {
   compactLabel: string;
@@ -44,6 +97,10 @@ export function formatTeamSeatSummary(
   const lines = [
     `当前席位: ${seatsText} · 累计发邀请 ${sent} 次 · 成功拉进 ${accepted} 次 · 历史踢出/离开 ${kicked} 次${pending > 0 ? ` · 待接受邀请 ${pending} 条` : ""}`,
   ];
+  const capBreakdown = formatSeatCapacityBreakdown(stats.seat_capacity);
+  if (capBreakdown) {
+    lines.push(`席位构成: ${capBreakdown}`);
+  }
   const kickedList = Array.isArray(stats.kicked_emails) ? stats.kicked_emails : [];
   if (kickedList.length > 0) {
     lines.push(`已踢出/离开: ${kickedList.map((e) => maskEmailWithCountSuffix(e, hideEmail)).join(", ")}`);
@@ -80,6 +137,81 @@ export interface TeamWorkspaceLike {
   account_owner_id?: string;
   is_primary_owner?: boolean;
   team_role?: string;
+  seat_tier?: string;
+}
+
+export function resolveTeamSeatTier(
+  explicitTier?: string | null,
+  workspaces?: TeamWorkspaceLike[] | null,
+  quotaPlanType?: string | null,
+  v4PlanTypes?: string[] | null,
+): NormalizedTeamSeatTier {
+  const norm = String(explicitTier || "").trim().toLowerCase();
+  if (norm === "premium" || norm === "standard") return norm;
+
+  const list = Array.isArray(workspaces) ? workspaces.filter(Boolean) : [];
+  if (list.length > 0) {
+    const active = list.filter((w) => w.active !== false && !w.deactivated);
+    for (const pool of [active, list]) {
+      if (pool.length === 0) continue;
+      let foundStandard = false;
+      for (const w of pool) {
+        const wTier = String(w.seat_tier || "").trim().toLowerCase();
+        const resolved =
+          wTier === "premium" || wTier === "standard"
+            ? (wTier as NormalizedTeamSeatTier)
+            : classifyTeamSeatTierFromPlan(w.plan_type);
+        if (resolved === "premium") return "premium";
+        if (resolved === "standard") foundStandard = true;
+      }
+      if (foundStandard) return "standard";
+    }
+  }
+
+  const fromQuota = classifyTeamSeatTierFromPlan(quotaPlanType);
+  if (fromQuota) return fromQuota;
+
+  if (Array.isArray(v4PlanTypes) && v4PlanTypes.length > 0) {
+    let foundStandard = false;
+    for (const p of v4PlanTypes) {
+      const resolved = classifyTeamSeatTierFromPlan(p);
+      if (resolved === "premium") return "premium";
+      if (resolved === "standard") foundStandard = true;
+    }
+    if (foundStandard) return "standard";
+  }
+
+  return "";
+}
+
+export function getTeamSeatTierBadge(
+  explicitTier?: string | null,
+  workspaces?: TeamWorkspaceLike[] | null,
+  quotaPlanType?: string | null,
+  v4PlanTypes?: string[] | null,
+): TeamSeatTierBadgeInfo | null {
+  const tier = resolveTeamSeatTier(explicitTier, workspaces, quotaPlanType, v4PlanTypes);
+  if (tier === "premium") {
+    return {
+      tier: "premium",
+      shortLabel: "高级席",
+      fullLabel: "Team 高级席 (ProLite)",
+      badgeClass:
+        "bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-rose-500/20 text-amber-800 ring-1 ring-amber-400/70 dark:from-amber-400/25 dark:via-orange-500/20 dark:to-rose-500/25 dark:text-amber-200 dark:ring-amber-400/60",
+      tooltip: "Team 高级席位（ProLite / self_serve_business_prolite）",
+    };
+  }
+  if (tier === "standard") {
+    return {
+      tier: "standard",
+      shortLabel: "普通席",
+      fullLabel: "Team 普通席 (Standard)",
+      badgeClass:
+        "bg-sky-50/90 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/35",
+      tooltip: "Team 普通席位（Standard / team）",
+    };
+  }
+  return null;
 }
 
 export interface TeamRoleBadgeInfo {

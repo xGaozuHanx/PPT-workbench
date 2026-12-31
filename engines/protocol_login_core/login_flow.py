@@ -641,6 +641,23 @@ def _submit_email_and_password_steps(
             pv_blob = (json.dumps(pv_data, ensure_ascii=False, default=str) + " " + str(getattr(pv, "text", "") or "")[:400]).lower()
             if "account_deactivated" in pv_blob or "deleted or deactivated" in pv_blob:
                 raise ProtocolLoginError("账号已被 OpenAI 停用 (account_deactivated)")
+            pv_code_low = pv_code.lower()
+            can_fallback_email_otp = (
+                callable(ctx.email_otp_provider)
+                and (
+                    pv_code_low in ("invalid_username_or_password", "password_reset_required", "invalid_credentials")
+                    or "password_reset_required" in pv_blob
+                )
+            )
+            if can_fallback_email_otp:
+                ctx.say(
+                    f"密码校验未通过（code={pv_code or pv_status}），账号支持邮箱收码，自动回退邮箱 OTP 登录…"
+                )
+                otp_min_ts = ctx.time_mod.time() - 5.0
+                kind = "email_otp_verification"
+                url = f"{ctx.auth_base}/email-verification"
+                need_email_otp_send = True
+                return kind, url, pv_data, otp_min_ts, need_email_otp_send
             code_hint = f" [{pv_code}]" if pv_code else ""
             raise ProtocolLoginError(f"密码错误或账号被限制（OpenAI 拒绝了密码{code_hint}）")
         _expect(pv, "提交密码")
@@ -718,6 +735,8 @@ def _complete_login_post_password_challenges(
             if isinstance(otp_data, dict) and otp_data:
                 step_payload_data = otp_data
             ctx.say(f"邮箱验证码校验通过（下一步：{kind or _safe_url_tag(url) or 'callback'}）")
+            if _is_mfa_challenge(kind, url, otp_data if isinstance(otp_data, dict) else None) and not ctx.totp_secret:
+                raise ProtocolLoginError("账号已在 OpenAI 开启 2FA，但本地未保存 TOTP 密钥")
         else:
             raise ProtocolLoginError(
                 f"{'2FA' if mfa_called else '密码'}通过后 OpenAI 要求邮箱验证码（页面：{kind or _safe_url_tag(url)}），未配置邮箱取码器"

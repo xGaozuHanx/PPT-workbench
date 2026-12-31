@@ -783,9 +783,48 @@ class SecurityBrowserAccountMixin:
         email_addr = str(getattr(self.account, "email", "") or "")
         continue_url = ""
         try:
-            continue_url = self._authorize_continue_via_api(page)
+            cur_url = str(getattr(page, "url", "") or "")
+            if "chatgpt.com" in cur_url:
+                oauth_url = page.evaluate(
+                    """async (email) => {
+                        try {
+                            const c = await fetch('/api/auth/csrf', {credentials: 'include'});
+                            const cj = await c.json();
+                            const csrf = (cj && cj.csrfToken) || '';
+                            if (!csrf) return '';
+                            const qs = new URLSearchParams({
+                                prompt: 'login',
+                                screen_hint: 'login',
+                                login_hint: email || '',
+                            });
+                            const body = new URLSearchParams({
+                                csrfToken: csrf,
+                                callbackUrl: 'https://chatgpt.com/',
+                                json: 'true',
+                            });
+                            const r = await fetch('/api/auth/signin/openai?' + qs.toString(), {
+                                method: 'POST',
+                                credentials: 'include',
+                                headers: {'content-type': 'application/x-www-form-urlencoded'},
+                                body: body.toString(),
+                            });
+                            const j = await r.json();
+                            return (j && j.url) || '';
+                        } catch (e) {
+                            return '';
+                        }
+                    }""",
+                    email_addr,
+                )
+                if isinstance(oauth_url, str) and oauth_url.startswith("http"):
+                    continue_url = oauth_url
         except Exception:
             continue_url = ""
+        if not continue_url:
+            try:
+                continue_url = self._authorize_continue_via_api(page)
+            except Exception:
+                continue_url = ""
         if not continue_url:
             base = AUTH_BASE_URL + "/log-in"
             qs = urlencode({"login_hint": email_addr})

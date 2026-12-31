@@ -21,9 +21,10 @@ TASK_KINDS: dict[str, dict[str, Any]] = {
     "set_group": {"label": "修改账号分组", "pool": "protocol", "default_concurrency": 8},
     "pipeline": {"label": "组合流水线", "pool": "protocol", "default_concurrency": 4},
     "register": {"label": "浏览器新号注册", "pool": "browser", "default_concurrency": 3},
-    "password_update": {"label": "设置/更新 GPT 密码", "pool": "browser", "default_concurrency": 1},
+    "password_update": {"label": "设置/更新 GPT 密码", "pool": "protocol", "default_concurrency": 2},
     "rt_auth": {"label": "获取 RT（纯 HTTP）", "pool": "protocol", "default_concurrency": 4},
     "rt_refresh": {"label": "RT 刷新 AT", "pool": "protocol", "default_concurrency": 6},
+    "team_join": {"label": "Team 自动入空间", "pool": "protocol", "default_concurrency": 3},
 }
 
 PIPELINE_ALLOWED_STEPS = (
@@ -104,11 +105,13 @@ PIPELINE_NODE_CATALOG: tuple[dict[str, Any], ...] = (
         "id": "password_update",
         "label": "设置 / 更新 GPT 密码",
         "category": "security",
-        "pool": "browser",
-        "description": "使用浏览器修改 OpenAI 登录密码（new_password 留空且开启 auto_generate 时自动随机生成 16 位强密码并落库）",
+        "pool": "protocol",
+        "description": "优先通过纯 HTTP 邮箱 OTP 极速设置/重置 OpenAI 登录密码（无浏览器，自动生成 16 位强密码并落库），无邮箱来源或受阻时自动回退浏览器流程",
         "default_config": {
             "new_password": "",
             "auto_generate": True,
+            "prefer_protocol": True,
+            "allow_browser_fallback": True,
             "headless": True,
             "enable_mfa": False,
         },

@@ -19,6 +19,7 @@ from workbench.jobs.handlers import (
     HANDLER_REGISTRY,
     PIPELINE_HANDLERS,
     SECURITY_HANDLERS,
+    TEAM_PULL_HANDLERS,
     ExecutionContext,
     _PoolLease,
     _run_mfa_flow,
@@ -59,7 +60,7 @@ def _make_account(email: str, **kwargs: object) -> MailAccount:
 
 class EngineHandlersHelperTests(unittest.TestCase):
     def test_handler_registry_covers_all_task_kinds_without_overlap(self) -> None:
-        groups = [AUTH_HANDLERS, SECURITY_HANDLERS, CHECK_HANDLERS, PIPELINE_HANDLERS]
+        groups = [AUTH_HANDLERS, SECURITY_HANDLERS, CHECK_HANDLERS, PIPELINE_HANDLERS, TEAM_PULL_HANDLERS]
         seen: set[str] = set()
         for grp in groups:
             overlap = seen.intersection(grp.keys())

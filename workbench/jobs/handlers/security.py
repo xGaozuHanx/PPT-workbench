@@ -1,12 +1,14 @@
 """Security task handlers: MFA enable/rotate, device logout, phone verify, password update, rebind."""
 from __future__ import annotations
 
+from dataclasses import replace
 import queue
 import secrets
 import time
 from typing import Any
 
-from core.task_control import check_task_cancelled
+from core.task_control import TaskCancelledError, check_task_cancelled
+from engines.protocol_login_core import ProtocolLoginCancelled
 
 from .common import ExecutionContext, TaskHandler
 
@@ -224,8 +226,19 @@ def generate_strong_password(length: int = 16) -> str:
     return "".join(chars)
 
 
+def _can_receive_email_otp(account: Any) -> bool:
+    """Return True if the account has any configured mailbox OTP channel."""
+    if str(getattr(account, "mail_api_url", "") or "").strip():
+        return True
+    if str(getattr(account, "refresh_token", "") or "").strip() and str(getattr(account, "client_id", "") or "").strip():
+        return True
+    if str(getattr(account, "password", "") or "").strip():
+        return True
+    return False
+
+
 def handle_password_update(ctx: ExecutionContext) -> dict[str, Any]:
-    """Update OpenAI account password via browser automation."""
+    """Set or update OpenAI account password (pure-HTTP email OTP first, browser fallback)."""
     new_pw = str(ctx.cfg.get("new_password") or "").strip()
     auto_generated = False
     if not new_pw and ctx.cfg_bool("auto_generate", True):
@@ -234,34 +247,104 @@ def handle_password_update(ctx: ExecutionContext) -> dict[str, Any]:
         ctx.log("[改密] 未提供新密码，已自动生成 16 位随机强密码")
     if len(new_pw) < 12:
         raise ValueError("新密码至少 12 位")
-    lp, dp = ctx.resolve_browser_proxies()
-    res = ctx.deps.run_browser_password_update(
-        ctx.account,
-        str(ctx.session.get("storage_state_json") or ""),
-        new_password=new_pw,
-        current_password=str(ctx.cfg.get("current_password") or ctx.account.openai_password or ""),
-        enable_mfa=bool(ctx.cfg.get("enable_mfa", False)),
-        local_proxy=lp,
-        dynamic_proxy=dp,
-        headless=bool(ctx.cfg.get("headless", True)),
-        stop_event=ctx.stop_event,
-        log=ctx.log,
-    )
+
+    prefer_protocol = ctx.cfg_bool("prefer_protocol", True) and not ctx.cfg_bool("force_browser", False)
+    allow_browser_fallback = ctx.cfg_bool("allow_browser_fallback", True)
+    enable_mfa = ctx.cfg_bool("enable_mfa", False)
+    has_otp_source = _can_receive_email_otp(ctx.account)
+
+    res: dict[str, Any] | None = None
+    protocol_err: Exception | None = None
+
+    if prefer_protocol and has_otp_source:
+        def _do_protocol_pw() -> dict[str, Any]:
+            return ctx.with_proxy(
+                lambda proxy_url: ctx.deps.set_password_via_protocol(
+                    ctx.account,
+                    new_password=new_pw,
+                    proxy_url=proxy_url,
+                    stop_event=ctx.stop_event,
+                    log=ctx.log,
+                )
+            )
+
+        try:
+            res = ctx.with_mailbox_guard(_do_protocol_pw)
+        except (TaskCancelledError, ProtocolLoginCancelled):
+            raise
+        except Exception as exc:
+            protocol_err = exc
+            if not allow_browser_fallback:
+                raise
+            ctx.log(f"[改密] 纯 HTTP 改密未通过（{str(exc)[:140]}），自动回退浏览器改密流程…")
+
+    if res is None:
+        if protocol_err is None and not has_otp_source and prefer_protocol:
+            ctx.log("[改密] 账号未配置可用邮箱收码渠道，使用浏览器改密流程…")
+        if ctx.pool_lease is not None:
+            ctx.pool_lease.switch_to("browser")
+        lp, dp = ctx.resolve_browser_proxies()
+        res = ctx.deps.run_browser_password_update(
+            ctx.account,
+            str(ctx.session.get("storage_state_json") or ""),
+            new_password=new_pw,
+            current_password=str(ctx.cfg.get("current_password") or ctx.account.openai_password or ""),
+            enable_mfa=enable_mfa,
+            local_proxy=lp,
+            dynamic_proxy=dp,
+            headless=bool(ctx.cfg.get("headless", True)),
+            stop_event=ctx.stop_event,
+            log=ctx.log,
+        )
+
+    method = str(res.get("method") or "browser")
     if res.get("password_status") == "updated":
         ctx.account.openai_password = new_pw
+        via_proto = method == "protocol_otp_reset"
+        activity = (
+            "已纯 HTTP 自动生成强密码并设置"
+            if (via_proto and auto_generated)
+            else "已纯 HTTP 更新 GPT 密码"
+            if via_proto
+            else "已自动生成强密码并更新"
+            if auto_generated
+            else "已更新 GPT 密码"
+        )
         ctx.accounts.update_account_fields(
             ctx.email,
             openai_password=new_pw,
             status="GPT密码已设置",
-            last_activity="已自动生成强密码并更新" if auto_generated else "已更新 GPT 密码",
+            last_activity=activity,
         )
     if res.get("storage_state_json"):
         ctx.accounts.upsert_session(ctx.email, {"storage_state_json": res["storage_state_json"]}, merge=True)
+
+    mfa_note = ""
+    if (
+        method == "protocol_otp_reset"
+        and res.get("password_status") == "updated"
+        and enable_mfa
+        and not str(getattr(ctx.account, "openai_totp_secret", "") or "").strip()
+    ):
+        ctx.log("[改密] 已纯 HTTP 设完密码，按配置继续纯 HTTP 开通 2FA…")
+        fresh_acc = ctx.accounts.get_account(ctx.email) or ctx.account
+        mfa_res = handle_protocol_mfa(
+            replace(
+                ctx,
+                cfg={**ctx.cfg, "force": False, "refresh_session_after_enable": True},
+                account=fresh_acc,
+                session=ctx.accounts.get_session(ctx.email) or {},
+            )
+        )
+        if mfa_res.get("mfa_enabled") or mfa_res.get("mfa_status") in ("enabled", "already_enabled"):
+            mfa_note = " + 2FA已开通"
+
     suffix = "（已自动生成 16 位强密码）" if (auto_generated and res.get("password_status") == "updated") else ""
+    via_label = "（纯 HTTP）" if (method == "protocol_otp_reset" and res.get("password_status") == "updated") else ""
     return {
         **res,
         "auto_generated": auto_generated,
-        "message": f"密码更新状态: {res.get('password_status')}{suffix}",
+        "message": f"密码更新状态: {res.get('password_status')}{via_label}{suffix}{mfa_note}",
     }
 
 

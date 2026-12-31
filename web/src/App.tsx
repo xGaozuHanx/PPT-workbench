@@ -13,6 +13,7 @@ import {
   Sparkles,
   Square,
   Sun,
+  UserPlus,
   Users,
   Workflow,
   X,
@@ -33,6 +34,7 @@ import { playSuccessChime } from "./utils/sound";
 import { getTaskKindLabel } from "./utils/taskLabels";
 
 const LazyAccountsPage = lazy(() => import("./pages/AccountsPage").then((m) => ({ default: m.AccountsPage })));
+const LazyTeamPullPage = lazy(() => import("./pages/TeamPullPage").then((m) => ({ default: m.TeamPullPage })));
 const LazyMonitorPage = lazy(() => import("./pages/MonitorPage").then((m) => ({ default: m.MonitorPage })));
 const LazyPipelinePage = lazy(() => import("./pages/PipelinePage").then((m) => ({ default: m.PipelinePage })));
 const LazyTasksLogsPage = lazy(() => import("./pages/TasksLogsPage").then((m) => ({ default: m.TasksLogsPage })));
@@ -53,7 +55,14 @@ const FX_STORAGE_KEY = "workbench_fx_enabled_v1";
 function readInitialTab(): NavTab {
   try {
     const saved = window.localStorage.getItem(ACTIVE_TAB_KEY);
-    if (saved === "accounts" || saved === "monitor" || saved === "pipeline" || saved === "tasks" || saved === "settings") {
+    if (
+      saved === "accounts" ||
+      saved === "team_pull" ||
+      saved === "monitor" ||
+      saved === "pipeline" ||
+      saved === "tasks" ||
+      saved === "settings"
+    ) {
       return saved;
     }
   } catch {}
@@ -82,6 +91,7 @@ function PageSkeleton() {
 
 export function App() {
   const [tab, setTab] = useState<NavTab>(readInitialTab);
+  const [teamPullMounted, setTeamPullMounted] = useState<boolean>(() => readInitialTab() === "team_pull");
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const locale = useLocale();
   const [fxEnabled, setFxEnabled] = useState<boolean>(readInitialFx);
@@ -126,6 +136,9 @@ export function App() {
   const hasConnectedOnceRef = useRef(false);
 
   useEffect(() => {
+    if (tab === "team_pull") {
+      setTeamPullMounted(true);
+    }
     try {
       window.localStorage.setItem(ACTIVE_TAB_KEY, tab);
     } catch {}
@@ -622,6 +635,7 @@ export function App() {
           <nav className="mt-2 flex flex-wrap gap-1">
             {[
               { id: "accounts", label: "账号", icon: Users },
+              { id: "team_pull", label: "拉号", icon: UserPlus },
               { id: "monitor", label: "监控", icon: HeartPulse },
               { id: "pipeline", label: "流水线", icon: Workflow },
               { id: "tasks", label: "日志", icon: Activity, badge: runningCount },
@@ -766,7 +780,24 @@ export function App() {
             </div>
           )}
 
+          {/* Keep-Alive Team Pull Page (preserves card state & running full-pull logs across tabs) */}
+          {teamPullMounted && (
+            <div className={tab === "team_pull" ? "animate-page-enter" : "hidden"}>
+              <Suspense fallback={<PageSkeleton />}>
+                <LazyTeamPullPage
+                  tasks={tasks}
+                  isPageVisible={tab === "team_pull"}
+                  onRefreshTasks={loadTasks}
+                  onInspectAccount={setInspectEmail}
+                  onDataChanged={handleBumpRefresh}
+                  onToast={showToast}
+                />
+              </Suspense>
+            </div>
+          )}
+
           {/* Animated Fluid Page Stage */}
+          {tab !== "team_pull" && (
           <div key={tab} className="animate-page-enter">
             <Suspense fallback={<PageSkeleton />}>
               {tab === "accounts" && (
@@ -831,6 +862,7 @@ export function App() {
               )}
             </Suspense>
           </div>
+          )}
         </main>
       </div>
 

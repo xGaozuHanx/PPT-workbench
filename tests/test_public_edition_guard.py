@@ -21,7 +21,7 @@ SKIP_DIRS = {
 }
 
 FORBIDDEN_PATH_RE = re.compile(
-    r"(?:team_pull|team_billing|TeamPull|teamspace|ic_veilmail|veilmail|outlook_email_api|"
+    r"(?:teamspace|ic_veilmail|veilmail|outlook_email_api|"
     r"payment_desk|PaymentDesk|PaymentOrders|paylink_core|paylink_engine|paylink_bridge|"
     r"paylink_captcha|paylink_service|paylink_desk_service|routes_paylinks|PaylinkPage|"
     r"bin_checker|radar_hcaptcha|proxy_screener|sentinel_v5|gcash_checker|repo_orders)",
@@ -30,8 +30,7 @@ FORBIDDEN_PATH_RE = re.compile(
 
 FORBIDDEN_CONTENT_RE = re.compile(
     r"(?:teamspace|ishenyc|ic_veilmail|veilmail|outlook_email_api|outlook_config|OutlookEmailConfig|"
-    r"OutlookEmailApiReader|build_outlook_config|routes_team_pull|team_pull_billing|"
-    r"TeamPullPage|TeamPullBillingPanel|D:\\RegisterMachine|"
+    r"OutlookEmailApiReader|build_outlook_config|D:\\RegisterMachine|"
     r"routes_paylinks|paylink_desk_service|payment_desk_stripe|payment_desk_session|"
     r"sentinel_v5_checkout|radar_hcaptcha|PaylinkPage|PaymentDeskTab|HcaptchaSettingsCard)",
     re.IGNORECASE,

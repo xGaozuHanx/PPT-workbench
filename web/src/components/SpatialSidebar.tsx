@@ -17,6 +17,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  UserPlus,
   Users,
   Wand2,
   Workflow,
@@ -28,7 +29,7 @@ import { toggleLocale, useLocale } from "../store/localeStore";
 import { togglePrivacyMask, usePrivacyMask } from "../store/privacyStore";
 import type { AccountStats } from "../types";
 
-export type NavTab = "accounts" | "monitor" | "pipeline" | "tasks" | "settings";
+export type NavTab = "accounts" | "team_pull" | "monitor" | "pipeline" | "tasks" | "settings";
 
 interface Props {
   activeTab: NavTab;
@@ -99,6 +100,7 @@ export function SpatialSidebar({
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Users; badge?: number }> = [
     { id: "accounts", label: "账号工作台", icon: Users },
+    { id: "team_pull", label: "Team 拉号", icon: UserPlus },
     { id: "monitor", label: "业务监控", icon: HeartPulse },
     { id: "pipeline", label: "流水线编排", icon: Workflow },
     { id: "tasks", label: "任务与日志", icon: Activity, badge: runningCount },

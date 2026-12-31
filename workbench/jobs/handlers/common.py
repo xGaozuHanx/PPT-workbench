@@ -72,8 +72,10 @@ MAILBOX_GUARDED_KINDS: frozenset[str] = frozenset(
         "iq_check",
         "quota_check",
         "register",
+        "password_update",
         "rebind",
         "device_auth",
+        "team_join",
     }
 )
 

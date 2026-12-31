@@ -106,6 +106,53 @@ def summarize_team_role(team_workspaces: Iterable[dict[str, Any]] | None) -> str
     return best_role
 
 
+_TEAM_PREMIUM_PLAN_MARKERS = (
+    "prolite",
+    "pro_lite",
+    "pro-lite",
+    "business_pro",
+    "team_pro",
+    "business_premium",
+    "team_premium",
+)
+_TEAM_STANDARD_PLAN_MARKERS = ("team", "business", "enterprise", "edu")
+
+
+def classify_workspace_seat_tier(plan_type: Any) -> str:
+    """Classify a workspace plan_type into Team seat tier: 'premium' (ProLite) | 'standard' | ''."""
+    plan = str(plan_type or "").strip().lower()
+    if not plan:
+        return ""
+    if any(m in plan for m in _TEAM_PREMIUM_PLAN_MARKERS):
+        return "premium"
+    if any(m in plan for m in _TEAM_STANDARD_PLAN_MARKERS):
+        return "standard"
+    return ""
+
+
+def summarize_team_seat_tier(team_workspaces: Iterable[dict[str, Any]] | None) -> str:
+    """Resolve Team seat tier across workspaces (preferring active workspaces and 'premium' over 'standard')."""
+    ws_list = [w for w in (team_workspaces or []) if isinstance(w, dict)]
+    if not ws_list:
+        return ""
+    active_ws = [w for w in ws_list if bool(w.get("active", True)) and not bool(w.get("deactivated", False))]
+    for pool in (active_ws, ws_list):
+        if not pool:
+            continue
+        found_standard = False
+        for w in pool:
+            tier = str(w.get("seat_tier") or "").strip().lower()
+            if tier not in ("premium", "standard"):
+                tier = classify_workspace_seat_tier(w.get("plan_type"))
+            if tier == "premium":
+                return "premium"
+            if tier == "standard":
+                found_standard = True
+        if found_standard:
+            return "standard"
+    return ""
+
+
 def classify_v4_account_type(
     workspaces: list[dict[str, Any]] | None,
     plan_types: list[str] | None = None,
@@ -300,6 +347,9 @@ def check_v4_campaigns(
                 if ws_team_role:
                     ws_item["team_role"] = ws_team_role
                     ws_item["is_primary_owner"] = is_primary_owner
+                ws_seat_tier = classify_workspace_seat_tier(plan_type)
+                if ws_seat_tier:
+                    ws_item["seat_tier"] = ws_seat_tier
                 workspaces.append(ws_item)
 
             trial_raw = ent.get("trial")
@@ -374,6 +424,7 @@ def check_v4_campaigns(
                     campaign_details.append(detail_item)
         detected_type, team_workspaces = classify_v4_account_type(workspaces, plan_types)
         team_role = summarize_team_role(team_workspaces)
+        team_seat_tier = summarize_team_seat_tier(team_workspaces)
         base.update(
             status="ok",
             campaigns=campaigns,
@@ -386,6 +437,7 @@ def check_v4_campaigns(
             team_workspaces=team_workspaces,
             has_team_workspace=bool(team_workspaces),
             team_role=team_role,
+            team_seat_tier=team_seat_tier,
             detected_account_type=detected_type,
         )
         return base
@@ -472,6 +524,25 @@ def fetch_team_workspace_seat_stats(
         sub_dict = sub_body if isinstance(sub_body, dict) else {}
         seats_in_use = int(sub_dict.get("seats_in_use") or 0)
         seats_entitled = int(sub_dict.get("seats_entitled") or sub_dict.get("seats") or 0)
+        sub_plan_type = str(sub_dict.get("plan_type") or "").strip().lower()
+        raw_seat_capacity = sub_dict.get("seat_capacity")
+        seat_capacity: list[dict[str, Any]] = []
+        if isinstance(raw_seat_capacity, list):
+            for cap_entry in raw_seat_capacity:
+                if not isinstance(cap_entry, dict):
+                    continue
+                cap_clean: dict[str, Any] = {}
+                cap_type = str(cap_entry.get("type") or cap_entry.get("seat_type") or "").strip().lower()
+                if cap_type:
+                    cap_clean["type"] = cap_type
+                for num_key in ("paid", "used", "quantity", "entitled", "seats_in_use", "seats_entitled"):
+                    if cap_entry.get(num_key) is not None:
+                        try:
+                            cap_clean[num_key] = int(cap_entry[num_key])
+                        except (TypeError, ValueError):
+                            pass
+                if cap_clean:
+                    seat_capacity.append(cap_clean)
         sub_ent = sub_dict.get("entitlement") if isinstance(sub_dict.get("entitlement"), dict) else {}
         sub_active_until = str(sub_dict.get("active_until") or "").strip()
         sub_active_start = str(sub_dict.get("active_start") or "").strip()
@@ -496,6 +567,7 @@ def fetch_team_workspace_seat_stats(
 
         # 2) Current workspace members (paginated up to 500)
         cur_emails: set[str] = set()
+        members_detail: list[dict[str, str]] = []
         users_total = 0
         offset = 0
         for _ in range(5):
@@ -511,8 +583,17 @@ def fetch_team_workspace_seat_stats(
             for u in items:
                 if isinstance(u, dict):
                     em = str(u.get("email") or "").strip().lower()
-                    if em:
+                    if em and em not in cur_emails:
                         cur_emails.add(em)
+                        members_detail.append(
+                            {
+                                "id": str(u.get("id") or u.get("user_id") or "").strip(),
+                                "email": em,
+                                "name": str(u.get("name") or "").strip(),
+                                "role": str(u.get("role") or "").strip(),
+                                "created_time": str(u.get("created_time") or u.get("created") or "").strip(),
+                            }
+                        )
             if not items or len(cur_emails) >= users_total:
                 break
             offset += len(items)
@@ -574,6 +655,8 @@ def fetch_team_workspace_seat_stats(
             http_status=200,
             seats_in_use=seats_in_use,
             seats_entitled=seats_entitled,
+            plan_type=sub_plan_type,
+            seat_capacity=seat_capacity,
             total_invites_sent=len(all_invites),
             accepted_total=accepted_total,
             kicked_or_left=kicked_or_left,
@@ -581,6 +664,7 @@ def fetch_team_workspace_seat_stats(
             kicked_emails=kicked_emails,
             pending_emails=pending_emails,
             pending_invites_detail=pending_invites_detail,
+            members_detail=members_detail,
             active_start=sub_active_start,
             active_until=sub_active_until,
             expires_at=canonical_sub_exp,
